@@ -1,64 +1,65 @@
-# Riwayat perubahan
+# Changelog
 
-Format mengikuti Keep a Changelog. Versi mengikuti Semantic Versioning.
+Format follows Keep a Changelog. Versions follow Semantic Versioning.
 
 ## [1.2.0] - 2026-12-23
 
-### Ditambahkan
-- `Dockerfile` target `runtime` (547 MB) dan `runtime-slim` (318 MB). Basis
-  alpine, Node dari paket apk, ffmpeg dan yt-dlp dari apk.
-- `docker-compose.yml` untuk Linux dan `docker-compose.desktop.yml` untuk
-  Docker Desktop. Berkas kedua belum diuji.
-- `scripts/install.sh`: pemasang untuk Linux tanpa Docker. Memeriksa Node,
-  memasang dependensi, menjalankan `--self-test`.
-- `scripts/docker-watchdog.sh`: menjalankan ulang container yang unhealthy.
-  Docker sendiri tidak melakukannya.
-- Mode `node index.js --self-test` sebagai healthcheck dan pemeriksaan cepat.
-- Dua job CI baru: build image x86_64, dan build image arm64 lewat emulasi.
-- `src/paths.js` menolak `HOME="/"` dan memilih direktori yang bisa ditulis.
-- Compose memakai `WA_UID` dan `WA_GID` supaya SQLite bisa menulis ke volume.
+### Added
+- `Dockerfile` targets `runtime` (547 MB) and `runtime-slim` (318 MB). Alpine
+  base, Node from apk packages, ffmpeg and yt-dlp from apk.
+- `docker-compose.yml` for Linux and `docker-compose.desktop.yml` for
+  Docker Desktop. The second file is untested.
+- `scripts/install.sh`: installer for Linux without Docker. Checks Node,
+  installs dependencies, runs `--self-test`.
+- `scripts/docker-watchdog.sh`: restarts an unhealthy container.
+  Docker itself does not do that.
+- `node index.js --self-test` mode as a healthcheck and quick check.
+- Two new CI jobs: x86_64 image build, and arm64 image build through emulation.
+- `src/paths.js` rejects `HOME="/"` and picks a writable directory.
+- Compose uses `WA_UID` and `WA_GID` so SQLite can write to the volume.
 
-### Diubah
-- `handleMedia` pindah ke `src/handlers/media.js` dengan pola pabrik.
-- `handleDelete` dan `handleDeleteByKey` pindah ke `src/handlers/delete.js`.
-  `index.js` 5.240 menjadi 4.500 baris.
-- `src/paths.js` satu-satunya tempat path mesin boleh tinggal.
+### Changed
+- `handleMedia` moved to `src/handlers/media.js` with a factory pattern.
+- `handleDelete` and `handleDeleteByKey` moved to `src/handlers/delete.js`.
+  `index.js` went from 5,240 to 4,500 lines.
+- `src/paths.js` is the only place machine paths may live.
 
-### Diperbaiki
-- Container gagal menulis DB bila uid berbeda dari pemilik volume
+### Fixed
+- Container failed to write the DB when the uid differed from the volume owner
   (`SQLITE_READONLY_DIRECTORY`).
-- Container dengan `--user` tanpa entri passwd membuat direktori di `/.hermes`.
+- A container run with `--user` and no passwd entry created directories in `/.hermes`.
 
 ## [1.1.0] - 2026-12-23
 
-### Ditambahkan
-- Struktur `src/`, `src/python/`, `scripts/`, `tests/`.
-- `src/reply.js`: potong balasan, buang markdown, tebak bahasa, ekstrak keluaran
-  CLI Hermes.
-- `src/time-wib.js`: satu sumber format waktu WIB.
-- `src/sticker-command.js`: parser perintah `.s` dan flag-nya.
-- `tests/run.js` dengan pilihan `--murni` untuk himpunan uji tanpa ffmpeg.
-- ESLint datar `eslint.config.mjs`. Aturan `no-undef` berstatus error.
-- CI dua job: sintaks dan lint, lalu uji penuh dengan ffmpeg.
+### Added
+- Structure: `src/`, `src/python/`, `scripts/`, `tests/`.
+- `src/reply.js`: reply splitting, markdown stripping, language guessing,
+  Hermes CLI output extraction.
+- `src/time-wib.js`: single source for WIB time formatting.
+- `src/sticker-command.js`: parser for the `.s` command and its flags.
+- `tests/run.js` with a `--murni` option for the test set without ffmpeg.
+- Flat ESLint config `eslint.config.mjs`. The `no-undef` rule is an error.
+- Two-job CI: syntax and lint, then the full test suite with ffmpeg.
 - `SECURITY.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`.
 
-### Diperbaiki
-- `mediaType is not defined`: semua kiriman media di DM gagal dengan
-  ReferenceError. Variabel kini memakai alias `earlyMediaType`.
-- `searchContext` dipakai di luar blok tempat ia dideklarasikan. Setiap kali
-  jalur cadangan 9Router dijalankan, hasilnya ReferenceError.
-- Timer pesan sela tidak pernah dimatikan di jalur galat karena deklarasinya
-  berada di dalam `try`.
-- Dua uji lama memotong badan fungsi dari `index.js`. Sekarang keduanya
-  mengimpor modul aslinya.
+### Fixed
+- `mediaType is not defined`: every media send in DM failed with a
+  ReferenceError. The variable now uses the `earlyMediaType` alias.
+- `searchContext` was used outside the block where it was declared. Every
+  time the 9Router fallback path ran, the result was a ReferenceError.
+- The interim-message timer was never cleared on the error path because its
+  declaration sat inside `try`.
+- Two old tests cut function bodies out of `index.js`. Both now import the
+  real modules.
 
-### Diubah
-- Riwayat bot 2025 dipindah dari branch `legacy-2025` ke tag `arsip-bot-2025`.
-  Branch dengan riwayat berbeda hanya memunculkan tombol compare kosong.
+### Changed
+- The 2025 bot history moved from the `legacy-2025` branch to the
+  `arsip-bot-2025` tag. A branch with unrelated history only shows an empty
+  compare button.
 
 ## [1.0.0] - 2026-12-23
 
-### Ditambahkan
-- Impor pertama dari `wa-bridge` produksi: Baileys 7, SQLite, menu, unduh,
-  stiker, potong video, jawaban AI lewat Hermes.
-- Pagar push otomatis tiap 20 menit.
+### Added
+- First import from the production `wa-bridge`: Baileys 7, SQLite, menu,
+  downloads, stickers, video splitting, AI answers through Hermes.
+- Automatic push guard every 20 minutes.
