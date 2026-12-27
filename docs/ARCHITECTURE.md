@@ -1,28 +1,29 @@
-# Arsitektur
+# Architecture
 
-## Bentuk umum
+## Overall shape
 
-Bot ini monolit modular, bukan kumpulan layanan. Satu proses Node memegang satu
-sesi WhatsApp, satu berkas SQLite, dan satu subprocess AI per permintaan.
+This bot is a modular monolith, not a set of services. One Node process holds
+one WhatsApp session, one SQLite file, and one AI subprocess per request.
 
-Alasan bukan microservice:
+Why not microservices:
 
-- Satu nomor WhatsApp hanya boleh punya satu socket aktif. Socket kedua dengan
-  kredensial sama memutus sesi yang pertama.
-- SQLite menulis dari satu proses. Penulis kedua dari proses lain akan mengunci.
-- Beban puncaknya satu pesan per beberapa detik. Jaringan antar layanan hanya
-  menambah titik gagal.
+- One WhatsApp number may have only one active socket. A second socket with
+  the same credentials disconnects the first session.
+- SQLite is written by one process. A second writer in another process would
+  lock it.
+- Peak load is one message every few seconds. Networking between services
+  would only add failure points.
 
-## Lapisan
+## Layers
 
 ```
 WhatsApp  ->  Baileys socket  ->  index.js (bootstrap + router)
                                         |
           +-----------------------------+---------------------------+
           |                             |                           |
-      src/handlers (perintah)      src/sports-utils.js         jalur AI
-      stiker, unduh, potong,       skor, klasemen, jadwal      Hermes CLI
-      ringkas, ekspor, hapus                                   lalu 9Router
+      src/handlers (commands)      src/sports-utils.js         AI path
+      stickers, download, split,   scores, standings,          Hermes CLI
+      summarize, export, delete    schedules                   then 9Router
           |                             |                           |
           +-----------------------------+---------------------------+
                                         |
@@ -31,73 +32,74 @@ WhatsApp  ->  Baileys socket  ->  index.js (bootstrap + router)
 
 ### `index.js`
 
-Titik masuk. Isinya sekarang: baca konfigurasi, buka socket, pasang listener,
-routing pesan, jalur AI, dan kode kirim. Berkas ini masih besar (sekitar 5.100
-baris) dan sedang dipecah bertahap. pm2 memanggil path ini, jadi namanya tetap
-di akar repo.
+The entry point. It currently contains: configuration loading, socket setup,
+listener registration, message routing, the AI path, and send code. The file
+is still large (about 5,100 lines) and is being split up gradually. pm2 calls
+this path, so its name stays at the repository root.
 
 ### `src/`
 
-Modul fitur. Setiap modul mengekspor fungsi, bukan menjalankan efek samping saat
-di-`require`.
+Feature modules. Each module exports functions; none runs side effects when
+`require`d.
 
-- `reply.js` bentuk balasan: potong, buang markdown, tebak bahasa, ekstrak
-  keluaran CLI.
-- `time-wib.js` satu sumber format waktu WIB.
-- `sticker-command.js` parser perintah `.s`.
-- `sticker.js`, `sound-sticker.js`, `webp-duration.cjs` pembuatan stiker.
-- `split-handler.js`, `menu-download-handler.js` unduh dan potong media.
-- `sports-utils.js` tanya-jawab sepak bola. Masih 1.900 baris, kandidat pemecahan
-  berikutnya.
-- `link-utils.js`, `media-naming.js`, `media-verify.js` konteks tautan dan media.
+- `reply.js` — reply shaping: truncation, markdown stripping, language
+  guessing, CLI output extraction.
+- `time-wib.js` — the single source for WIB time formatting.
+- `sticker-command.js` — parser for the `.s` command.
+- `sticker.js`, `sound-sticker.js`, `webp-duration.cjs` — sticker creation.
+- `split-handler.js`, `menu-download-handler.js` — media download and split.
+- `sports-utils.js` — football questions and answers. Still 1,900 lines; the
+  next candidate for splitting.
+- `link-utils.js`, `media-naming.js`, `media-verify.js` — link and media
+  context.
 - `group-rename.js`, `countdown-ticker.js`, `memory-utils.js`,
-  `backtest-prediction.js` fitur grup dan ingatan.
+  `backtest-prediction.js` — group and memory features.
 
 ### `src/python/`
 
-Skrip bantu yang dipanggil lewat `child_process`: `downloader.py` untuk unduhan,
-`doc-text.py` untuk ekstraksi teks dokumen, `web_tools.py` untuk pencarian.
+Helper scripts called via `child_process`: `downloader.py` for downloads,
+`doc-text.py` for document text extraction, `web_tools.py` for search.
 
 ### `scripts/`
 
-Skrip pemasangan yang menambal `node_modules` Baileys (ack status, guard stream,
-observasi status) dan pembungkus push.
+Install scripts that patch Baileys in `node_modules` (status ack, stream
+guard, status observation) and the push wrapper.
 
-## Alur satu pesan
+## Flow of one message
 
-1. `messages.upsert` masuk. Pesan duplikat dalam 60 detik dibuang. Antrean
-   dibatasi 4.
-2. Jenis pesan ditentukan: grup atau DM, master atau bukan, media atau teks,
-   perintah atau obrolan.
-3. Perintah publik dilayani untuk semua: `.menu`, `.help`, `.dl`, `.s`, `.split`.
-   Perintah master hanya untuk nomor master.
-4. Pertanyaan sepak bola diarahkan ke `sports-utils.js`, yang memanggil FIFA,
-   LiveScore, lalu TheSportsDB.
-5. Obrolan diarahkan ke AI. Jalur utama: subprocess `hermes`. Bila kosong atau
-   gagal: 9Router. Bila keduanya gagal: balasan tetap, bukan diam.
-6. Balasan dikirim dengan `{ quoted: msg }` supaya konteks tag terlihat.
+1. `messages.upsert` arrives. Duplicate messages within 60 seconds are
+   dropped. The queue is capped at 4.
+2. The message type is determined: group or DM, master or not, media or text,
+   command or chat.
+3. Public commands are served to everyone: `.menu`, `.help`, `.dl`, `.s`,
+   `.split`. Master commands are only for the master number.
+4. Football questions go to `sports-utils.js`, which calls FIFA, LiveScore,
+   then TheSportsDB.
+5. Chat goes to the AI. Primary path: the `hermes` subprocess. If it returns
+   empty or fails: 9Router. If both fail: a fixed reply, not silence.
+6. Replies are sent with `{ quoted: msg }` so the tag context stays visible.
 
-## Keadaan dan penyimpanan
+## State and storage
 
-- `~/wa-data/messages.db` riwayat pesan dan ingatan. Indeks `idx_messages_chat_ts`
-  dan `idx_messages_ts`.
-- `~/wa-data/bridge-cmd/` perintah dari luar proses.
-- `auth-state/` kredensial sesi. Tidak pernah masuk repo.
-- `.env` kunci dan nomor. Tidak pernah masuk repo.
+- `~/wa-data/messages.db` — message history and memory. Indexes
+  `idx_messages_chat_ts` and `idx_messages_ts`.
+- `~/wa-data/bridge-cmd/` — commands from outside the process.
+- `auth-state/` — session credentials. Never committed to the repository.
+- `.env` — keys and numbers. Never committed to the repository.
 
-## Aturan yang tidak boleh dilanggar
+## Rules that must not be broken
 
-- Satu socket per nomor. Pemulihan media tidak boleh membuka socket kedua.
-- Patch `node_modules` (ack status, guard stream, observasi status) harus tetap
-  terpasang. `postinstall` memasang ulang keempatnya.
-- Balasan grup wajib memakai `quoted`.
-- Jawaban AI di grup hanya untuk master.
-- Perintah berbahaya (restart, hapus sesi) tidak dilayani bot. Itu wewenang
-  pemilik lewat kanal utama.
+- One socket per number. Media recovery must not open a second socket.
+- The `node_modules` patches (status ack, stream guard, status observation)
+  must stay installed. `postinstall` reinstalls all four.
+- Group replies must use `quoted`.
+- AI answers in groups are for the master only.
+- Dangerous commands (restart, delete session) are not served by the bot.
+  That is the owner's authority, via the main channel.
 
-## Uji
+## Tests
 
-`node tests/run.js` menjalankan semua berkas uji berurutan. `--murni` membatasi
-ke berkas yang tidak butuh ffmpeg, sharp, atau Python. Uji yang memanggil model
-atau butuh berkas contoh akan mencetak `SKIP` bila syaratnya tidak terpenuhi,
-bukan gagal.
+`node tests/run.js` runs all test files in sequence. `--murni` limits it to
+files that need no ffmpeg, sharp, or Python. Tests that call a model or need
+sample files print `SKIP` when their requirements are not met, rather than
+failing.
