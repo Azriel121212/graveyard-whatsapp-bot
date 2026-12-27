@@ -1,41 +1,41 @@
-# Keamanan
+# Security
 
-## Melaporkan masalah
+## Reporting a problem
 
-Jangan buka issue publik untuk masalah keamanan. Pakai tab Security, lalu
-"Report a vulnerability" di repo GitHub. Kalau tidak bisa, kirim pesan langsung
-ke pemilik repo.
+Do not open a public issue for a security problem. Use the Security tab, then
+"Report a vulnerability" in the GitHub repository. If that is not possible,
+message the repository owner directly.
 
-Sertakan: langkah reproduksi, versi commit, dan dampaknya. Jangan sertakan
-token, kunci, atau isi `auth-state/`.
+Include: reproduction steps, the commit version, and the impact. Do not
+include tokens, keys, or the contents of `auth-state/`.
 
-## Berkas yang tidak boleh masuk repo
+## Files that must never enter the repository
 
-Daftar ini juga dijaga oleh `.gitignore` dan oleh `scripts/push-wabridge.sh`:
+This list is also guarded by `.gitignore` and by `scripts/push-wabridge.sh`:
 
-- `.env` dan `.env.*` berisi kunci router, token worker, dan nomor telepon.
-- `auth-state/` berisi kredensial sesi WhatsApp. Siapa pun yang memegang folder
-  ini bisa mengambil alih sesi. Jangan pernah diunggah, disalin ke chat, atau
-  dimasukkan ke arsip publik.
+- `.env` and `.env.*` holding router keys, worker tokens, and phone numbers.
+- `auth-state/` holding WhatsApp session credentials. Anyone holding this
+  folder can take over the session. Never upload it, copy it into chat, or
+  put it in a public archive.
 - `node_modules/`, `*.bak`, `.mp3/`, `*.log`, `*.db*`, `tmp/`, `*.DANGEROUS`.
 
-## Penanganan kunci
+## Key handling
 
-- Kunci disimpan di `~/.secrets/` dengan direktori mode 700 dan berkas mode 600.
-- Git memakai `GIT_ASKPASS` untuk mengambil token. Token tidak ditulis ke URL
-  remote dan tidak masuk `.git/config`.
-- Jangan tempel token ke chat, issue, atau commit message. Token yang pernah
-  muncul di tempat terbuka harus dicabut dan diganti.
+- Keys are stored in `~/.secrets/` with directory mode 700 and file mode 600.
+- Git uses `GIT_ASKPASS` to fetch the token. The token is not written into the
+  remote URL and does not enter `.git/config`.
+- Never paste a token into chat, an issue, or a commit message. A token that
+  has appeared in the open must be revoked and replaced.
 
-## Batas kepercayaan
+## Trust boundaries
 
-- Perintah master hanya dilayani untuk nomor master. Anggota grup lain hanya
-  mendapat fungsi publik: menu, unduh, stiker, potong.
-- Jawaban AI di grup hanya untuk master.
-- Masukan dari WhatsApp, judul grup, dan nama pengirim diperlakukan sebagai
-  data, bukan perintah.
+- Master commands are served only for the master number. Other group members
+  get only the public functions: menu, download, sticker, split.
+- AI answers in groups are for the master only.
+- Input from WhatsApp, group titles, and sender names is treated as data, not
+  as commands.
 
-## Versi yang didukung
+## Supported versions
 
-Hanya commit terbaru di `main`. Versi lama disimpan sebagai tag arsip dan tidak
-menerima perbaikan.
+Only the latest commit on `main`. Old versions are kept as archive tags and
+receive no fixes.
