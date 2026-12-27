@@ -1,143 +1,145 @@
-# Menjalankan dengan Docker
+# Running with Docker
 
-Image ini membungkus Node, dependensi, ffmpeg, dan yt-dlp. Tidak ada path
-pemilik mesin di dalamnya. Semua path diatur lewat variabel lingkungan.
+The image bundles Node, the dependencies, ffmpeg, and yt-dlp. It contains no
+machine-owner paths. All paths are set through environment variables.
 
-## Ukuran
+## Size
 
-Diukur dengan `docker images` pada build 23 Desember 2026:
+Measured with `docker images` on the 23 December 2026 build:
 
-- `runtime` **547 MB**. Semua fitur jalan: stiker, potong video, unduh.
-- `runtime-slim` **318 MB**. Tanpa ffmpeg dan yt-dlp. Stiker, potong video,
-  dan `.dl` mati. Sisanya jalan.
+- `runtime` **547 MB**. All features work: stickers, video splitting,
+  downloads.
+- `runtime-slim` **318 MB**. No ffmpeg or yt-dlp. Stickers, video splitting,
+  and `.dl` are off. The rest works.
 
-Rincian `runtime`: basis alpine 12 MB, paket apk 106 MB (node, python3,
-ffmpeg, yt-dlp, tzdata), `node_modules` 112 MB, sisanya kode dan lapisan
-image.
+Breakdown of `runtime`: Alpine base 12 MB, apk packages 106 MB (node,
+python3, ffmpeg, yt-dlp, tzdata), `node_modules` 112 MB, the rest is code and
+image layers.
 
-Catatan jujur: 547 MB bukan image kecil. Batas bawahnya ditentukan ffmpeg.
-Pasang `runtime-slim` kalau mesin target sempit dan fitur media tidak dipakai.
+Honest note: 547 MB is not a small image. Its floor is set by ffmpeg. Install
+`runtime-slim` if the target machine is tight and media features are unused.
 
-## Mulai
+## Start
 
 ```bash
-cp .env.example .env      # isi ROUTER_API_KEY
+cp .env.example .env      # fill in ROUTER_API_KEY
 mkdir -p data auth-state
 docker compose up -d --build
 docker compose logs -f bot
 ```
 
-## Login WhatsApp
+## WhatsApp login
 
-Bot mencetak **kode pairing**, bukan QR, bila tidak ada sesi tersimpan:
+The bot prints a **pairing code**, not a QR code, when no saved session exists:
 
 ```bash
 docker compose logs -f bot | grep -A4 "PAIRING CODE"
 ```
 
-Masukkan kode 8 huruf itu di WhatsApp: Perangkat tertaut → Tautkan dengan
-nomor telepon. Kode berlaku sekitar 60 detik. Kalau lewat, tunggu kode
-berikutnya di log.
+Enter the 8-letter code in WhatsApp: Linked devices → Link with phone number.
+The code is valid for about 60 seconds. If it expires, wait for the next code
+in the log.
 
-Sesi tersimpan di volume `auth-state`. Setelah berhasil, container berikutnya
-langsung tersambung tanpa kode.
+The session is stored in the `auth-state` volume. Once it succeeds, later
+containers connect directly, with no code.
 
-## Volume dan izin
+## Volumes and permissions
 
-- `./data` — basis data pesan, antrian Drive, media.
-- `./auth-state` — sesi WhatsApp, berkas mode 600.
+- `./data` — message database, Drive queue, media.
+- `./auth-state` — WhatsApp session, files mode 600.
 
-Container harus berjalan dengan uid yang sama seperti pemilik dua folder itu.
-Kalau tidak, SQLite berhenti dengan `SQLITE_READONLY_DIRECTORY`. Isi di `.env`:
+The container must run with the same uid as the owner of those two folders.
+Otherwise SQLite stops with `SQLITE_READONLY_DIRECTORY`. Set in `.env`:
 
 ```
 WA_UID=1002
 WA_GID=1003
 ```
 
-Nilai itu hasil `id -u` dan `id -g` di host. Compose memakai keduanya pada
-baris `user:`. Uji cepat:
+Those values come from `id -u` and `id -g` on the host. Compose uses both on
+the `user:` line. Quick check:
 
 ```bash
 docker compose run --rm bot node index.js --self-test
 ```
 
-Kalau `--self-test` mencetak `"ok":true`, izin sudah benar.
+If `--self-test` prints `"ok":true`, the permissions are correct.
 
-Di dalam image, `HOME` diarahkan ke `/data` supaya direktori cache tidak
-jatuh ke akar yang tidak bisa ditulis. `src/paths.js` juga menolak `HOME="/"`
-sebagai nilai sah.
+Inside the image, `HOME` points to `/data` so cache directories do not fall
+back to a non-writable root. `src/paths.js` also rejects `HOME="/"` as a valid
+value.
 
-## Satu sesi, satu nomor
+## One session, one number
 
-Jangan jalankan container dan pm2 dengan `auth-state` yang sama pada waktu
-bersamaan. Sesi lama akan terputus, sesi baru menunggu kode pairing.
+Do not run the container and pm2 with the same `auth-state` at the same time.
+The old session will be disconnected, and the new session will wait for a
+pairing code.
 
-## Mode jaringan
+## Network mode
 
-Compose memakai `network_mode: host`. Alasannya, router model biasanya
-mendengarkan di `127.0.0.1:20128` mesin induk. Di mode bridge, alamat itu
-tidak terjangkau.
+Compose uses `network_mode: host`. The reason: the model router usually
+listens on the host machine's `127.0.0.1:20128`. In bridge mode, that address
+is unreachable.
 
-Kalau router berada di mesin lain, hapus `network_mode: host` dan isi:
+If the router is on another machine, remove `network_mode: host` and set:
 
 ```
 ROUTER_ENDPOINT=http://192.0.2.10:20128/v1/chat/completions
 ```
 
-## Perintah berguna
+## Useful commands
 
 ```bash
-docker compose ps                                    # status dan health
-docker compose exec bot node index.js --self-test     # periksa path dan DB
-docker compose exec bot node tests/run.js --murni     # uji cepat di image
+docker compose ps                                    # status and health
+docker compose exec bot node index.js --self-test     # check paths and DB
+docker compose exec bot node tests/run.js --murni     # quick tests in the image
 docker compose restart bot
 docker compose down
 ```
 
-## Memindahkan pemasangan ke mesin lain
+## Moving the install to another machine
 
-1. Salin repo.
-2. Salin `data/` dan `auth-state/` dari mesin lama.
-3. `cp .env.example .env`, isi `ROUTER_API_KEY`.
+1. Copy the repository.
+2. Copy `data/` and `auth-state/` from the old machine.
+3. `cp .env.example .env`, fill in `ROUTER_API_KEY`.
 4. `docker compose up -d --build`.
 
-Tidak ada langkah pasang Node, ffmpeg, atau python.
+There is no step to install Node, ffmpeg, or python.
 
-## Batasan
+## Limitations
 
-- `network_mode: host` hanya untuk Linux. Docker Desktop versi baru mendukung
-  mode ini, versi lama tidak.
-- Hermes CLI, kredensial Google, dan memori agen tidak ikut ke image. Fitur
-  yang membutuhkannya mati dengan rapi dan dicatat di log. `--self-test`
-  mencantumkan namanya di `missingOptional`.
-- Image `runtime` memakai ffmpeg 6.1.2 dan yt-dlp 2025.03.31 dari apk alpine.
-  Versi ini lebih tua dari rilis terbaru. Cukup untuk stiker dan unduhan
-  umum. Perbarui dengan `apk add -u yt-dlp` di Dockerfile bila situs target
-  menolak versi lama.
+- `network_mode: host` is Linux-only. Newer Docker Desktop supports this
+  mode; older versions do not.
+- The Hermes CLI, Google credentials, and agent memory are not in the image.
+  Features that need them turn off cleanly and are noted in the log.
+  `--self-test` lists their names in `missingOptional`.
+- The `runtime` image uses ffmpeg 6.1.2 and yt-dlp 2025.03.31 from Alpine
+  apk. These are older than the latest releases. They are enough for stickers
+  and general downloads. Update with `apk add -u yt-dlp` in the Dockerfile if
+  a target site rejects the old version.
 
-## Kesehatan dan pemulihan otomatis
+## Health and automatic recovery
 
-Healthcheck menjalankan `--self-test` tiap 60 detik. Ini memeriksa path, DB,
-dan modul tanpa membuka socket WhatsApp.
+The healthcheck runs `--self-test` every 60 seconds. It checks paths, the DB,
+and modules without opening a WhatsApp socket.
 
-Penting: Docker **tidak** me-restart container yang statusnya unhealthy.
-Kebijakan `restart: unless-stopped` hanya berlaku saat proses keluar. Untuk
-menutup celah itu, ada skrip penjaga:
+Important: Docker does **not** restart a container whose status is unhealthy.
+The `restart: unless-stopped` policy only applies when the process exits. To
+close that gap, there is a watchdog script:
 
 ```bash
 sudo WA_CONTAINER=wa-bridge bash scripts/docker-watchdog.sh
 ```
 
-Skrip menjalankan ulang container yang unhealthy dan membiarkan yang sehat.
-Akses socket Docker wajib. Tanpa akses, skrip keluar dengan kode 2 dan pesan
-jelas, bukan diam.
+The script restarts an unhealthy container and leaves a healthy one alone.
+Access to the Docker socket is required. Without access, the script exits
+with code 2 and a clear message, not silently.
 
-Timer systemd opsional:
+Optional systemd timer:
 
 ```ini
 [Unit]
-Description=Penjaga container wa-bridge
+Description=wa-bridge container watchdog
 
 [Service]
 Type=oneshot
@@ -148,30 +150,31 @@ ExecStart=/usr/bin/bash /opt/graveyard-whatsapp-bot/scripts/docker-watchdog.sh
 WantedBy=multi-user.target
 ```
 
-Pasang timer `OnUnitActiveSec=5min` bila ingin berjalan berkala.
+Install a timer with `OnUnitActiveSec=5min` to run it periodically.
 
-## macOS dan Windows
+## macOS and Windows
 
-Docker Desktop tidak mendukung `network_mode: host`. Pakai berkas kedua:
+Docker Desktop does not support `network_mode: host`. Use the second file:
 
 ```bash
 docker compose -f docker-compose.desktop.yml up -d --build
 ```
 
-Berkas itu memakai jaringan bridge dan `host.docker.internal`. Syaratnya,
-router model harus mendengarkan di alamat yang terlihat dari container. Router
-yang hanya mengikat `127.0.0.1` tidak terjangkau. Ubah bind router ke
-`0.0.0.0`, atau isi `ROUTER_ENDPOINT` dengan alamat LAN.
+That file uses bridge networking and `host.docker.internal`. The requirement:
+the model router must listen on an address visible from the container. A
+router bound only to `127.0.0.1` is unreachable. Change the router bind to
+`0.0.0.0`, or set `ROUTER_ENDPOINT` to a LAN address.
 
-Berkas ini belum diuji di macOS atau Windows. Langkah lengkap: [DOCKER-DESKTOP.md](DOCKER-DESKTOP.md).
+This file has not been tested on macOS or Windows. Full steps:
+[DOCKER-DESKTOP.md](DOCKER-DESKTOP.md).
 
-## Fitur Hermes dan Google di dalam container
+## Hermes and Google features inside the container
 
-Image sengaja tidak memuat Hermes CLI dan kredensial Google. Dua fitur itu mati
-rapi, dan `--self-test` mencantumkannya di `missingOptional`.
+The image deliberately contains no Hermes CLI or Google credentials. Both
+features turn off cleanly, and `--self-test` lists them in `missingOptional`.
 
-Kalau fitur itu perlu hidup di dalam container, pasang alatnya di host lalu
-tambahkan mount dan variabel. Contoh untuk compose:
+If those features must run inside the container, install the tools on the
+host, then add mounts and variables. Example for compose:
 
 ```yaml
     volumes:
@@ -185,26 +188,26 @@ tambahkan mount dan variabel. Contoh untuk compose:
       WA_GAPI_SCRIPT: /hermes/skills/productivity/google-workspace/scripts/google_api.py
 ```
 
-Kredensial Google tetap di host dan dibaca dari `HERMES_HOME`. Berkas bertanda
-rahasia harus mode 600 dan terbaca uid container.
+Google credentials stay on the host and are read from `HERMES_HOME`. Secret
+files must be mode 600 and readable by the container uid.
 
-Cek hasilnya:
+Check the result:
 
 ```bash
 docker compose exec bot node index.js --self-test
 ```
 
-`missingOptional` harus kosong.
+`missingOptional` must be empty.
 
-## Ringkasan skor kelayakan (23 Des 2026)
+## Feasibility score summary (23 Dec 2026)
 
-- Docker Linux x86_64: **9/10**. Build, `--self-test`, uji murni 13/13,
-  uji penuh, ffmpeg nyata, kode pairing, SIGTERM rapi, healthcheck, penjaga
-  unhealthy, uid host — semua dijalankan nyata.
-- Docker arm64: **9/10** untuk build dan pemeriksaan mandiri, teruji di CI
-  lewat emulasi. Fitur media belum diuji di arm64.
-- Docker macOS/Windows: **5/10**. Compose Desktop tersedia. Belum diuji.
-- Linux tanpa Docker: **8/10**. `scripts/install.sh` diuji di alpine bersih
-  dalam container; berjalan dan mencetak langkah berikutnya. Salah satu
-  peringatan yang muncul: ffmpeg dan yt-dlp tidak ada, dan itu benar diuji
-  terhadap lingkungan bersih.
+- Docker Linux x86_64: **9/10**. Build, `--self-test`, pure tests 13/13, full
+  tests, real ffmpeg, pairing code, clean SIGTERM, healthcheck, unhealthy
+  watchdog, host uid — all actually run.
+- Docker arm64: **9/10** for build and self-check, tested in CI via
+  emulation. Media features have not been tested on arm64.
+- Docker macOS/Windows: **5/10**. Desktop compose is available. Not tested.
+- Linux without Docker: **8/10**. `scripts/install.sh` was tested on clean
+  Alpine in a container; it runs and prints the next steps. One warning that
+  appeared: ffmpeg and yt-dlp are missing, and that was correctly tested
+  against a clean environment.
