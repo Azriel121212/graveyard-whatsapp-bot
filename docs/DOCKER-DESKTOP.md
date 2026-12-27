@@ -1,111 +1,112 @@
-# Docker di macOS dan Windows
+# Docker on macOS and Windows
 
-Bot berjalan di container Linux. Docker Desktop menyediakan mesin Linux itu.
-Tidak ada Node, ffmpeg, atau python yang perlu dipasang di macOS atau Windows.
+The bot runs in a Linux container. Docker Desktop provides that Linux
+machine. No Node, ffmpeg, or python needs to be installed on macOS or Windows.
 
-Satu perbedaan penting: Docker Desktop tidak mendukung `network_mode: host`,
-jadi pakai `docker-compose.desktop.yml`, bukan `docker-compose.yml`.
+One important difference: Docker Desktop does not support
+`network_mode: host`, so use `docker-compose.desktop.yml`, not
+`docker-compose.yml`.
 
-## Yang perlu disiapkan
+## What to prepare
 
-1. Docker Desktop. Unduh dari https://www.docker.com/products/docker-desktop/
-   - macOS: pilih Apple Silicon (M1 ke atas) atau Intel sesuai mesin.
-   - Windows: butuh WSL2. Docker Desktop menawarkan pemasangannya.
-2. Git, atau unduh zip repo dari GitHub.
-3. Alamat model yang bisa dijangkau dari container. Lihat bagian
-   "Model bahasa" di bawah.
+1. Docker Desktop. Download from https://www.docker.com/products/docker-desktop/
+   - macOS: choose Apple Silicon (M1 or later) or Intel, matching the machine.
+   - Windows: WSL2 is required. Docker Desktop offers to install it.
+2. Git, or download the repository zip from GitHub.
+3. A model address reachable from the container. See "Language model" below.
 
 ## macOS
 
 ```bash
-# 1. Pasang Docker Desktop, buka, tunggu ikon paus berhenti berkedip.
+# 1. Install Docker Desktop, open it, wait for the whale icon to stop blinking.
 docker --version
 
-# 2. Ambil kode.
+# 2. Get the code.
 git clone https://github.com/lukmannurh/graveyard-whatsapp-bot.git
 cd graveyard-whatsapp-bot
 
-# 3. Siapkan env.
+# 3. Prepare the env.
 cp .env.example .env
 ```
 
-Buka `.env`, isi minimal:
+Open `.env` and fill in at least:
 
 ```
-ROUTER_API_KEY=isi-kunci
+ROUTER_API_KEY=<redacted>
 ROUTER_ENDPOINT=http://host.docker.internal:20128/v1/chat/completions
-ROUTER_MODEL=nama-model
+ROUTER_MODEL=model-name
 ```
 
 ```bash
-# 4. Nyalakan.
+# 4. Start it.
 docker compose -f docker-compose.desktop.yml up -d --build
 
-# 5. Ambil kode pairing.
+# 5. Get the pairing code.
 docker compose -f docker-compose.desktop.yml logs -f bot | grep -A4 "PAIRING CODE"
 ```
 
-Masukkan kode delapan huruf itu di WhatsApp: Perangkat tertaut → Tautkan dengan
-nomor telepon. Kode berlaku sekitar 60 detik.
+Enter the eight-letter code in WhatsApp: Linked devices → Link with phone
+number. The code is valid for about 60 seconds.
 
 ## Windows
 
-Pakai PowerShell. Docker Desktop harus memakai backend WSL2.
+Use PowerShell. Docker Desktop must use the WSL2 backend.
 
 ```powershell
-# 1. Pasang Docker Desktop, buka, tunggu sampai "Engine running".
+# 1. Install Docker Desktop, open it, wait for "Engine running".
 docker --version
 
-# 2. Ambil kode.
+# 2. Get the code.
 git clone https://github.com/lukmannurh/graveyard-whatsapp-bot.git
 cd graveyard-whatsapp-bot
 
-# 3. Siapkan env.
+# 3. Prepare the env.
 Copy-Item .env.example .env
-notepad .env      # isi ROUTER_API_KEY, ROUTER_ENDPOINT, ROUTER_MODEL
+notepad .env      # fill in ROUTER_API_KEY, ROUTER_ENDPOINT, ROUTER_MODEL
 
-# 4. Nyalakan.
+# 4. Start it.
 docker compose -f docker-compose.desktop.yml up -d --build
 
-# 5. Kode pairing.
+# 5. Pairing code.
 docker compose -f docker-compose.desktop.yml logs -f bot | Select-String -Pattern "PAIRING CODE" -Context 0,4
 ```
 
-Kalau `docker compose` tidak dikenal, pakai `docker-compose` (versi lama).
-Sebaiknya perbarui Docker Desktop.
+If `docker compose` is not recognized, use `docker-compose` (the old version).
+Updating Docker Desktop is recommended.
 
-## Model bahasa
+## Language model
 
-Bot perlu satu endpoint yang kompatibel dengan OpenAI. Tiga pilihan:
+The bot needs one OpenAI-compatible endpoint. Three options:
 
-1. **Router di mesin ini (9Router)** — hanya jalan bila router mengikat
-   `0.0.0.0`, bukan `127.0.0.1`. Alamat dari container:
+1. **Router on this machine (9Router)** — only works if the router binds
+   `0.0.0.0`, not `127.0.0.1`. Address from the container:
    `http://host.docker.internal:20128/v1/chat/completions`
-2. **Router di mesin lain** — isi `ROUTER_ENDPOINT` dengan alamat LAN-nya,
-   misalnya `http://192.168.1.10:20128/v1/chat/completions`
-3. **Layanan awan** — isi URL dan kunci dari penyedia.
+2. **Router on another machine** — set `ROUTER_ENDPOINT` to its LAN address,
+   for example `http://192.168.1.10:20128/v1/chat/completions`
+3. **Cloud service** — set the URL and key from the provider.
 
-Kalau `ROUTER_ENDPOINT` salah, bot tetap tersambung ke WhatsApp tetapi jawaban
-AI gagal. Perintah publik seperti `.menu`, `.s`, dan `.dl` tetap jalan.
+If `ROUTER_ENDPOINT` is wrong, the bot still connects to WhatsApp but AI
+answers fail. Public commands such as `.menu`, `.s`, and `.dl` still work.
 
-Uji cepat sebelum menunggu chat:
+Quick check before waiting for a chat:
 
 ```bash
 docker compose -f docker-compose.desktop.yml exec bot node index.js --self-test
 ```
 
-`"ok":true` berarti path dan DB sehat. Alamat model tidak diperiksa di situ.
+`"ok":true` means the paths and DB are healthy. The model address is not
+checked there.
 
-## Perintah harian
+## Daily commands
 
 ```bash
-docker compose -f docker-compose.desktop.yml ps         # status dan health
-docker compose -f docker-compose.desktop.yml logs -f    # log
-docker compose -f docker-compose.desktop.yml restart    # mulai ulang
-docker compose -f docker-compose.desktop.yml down       # matikan
+docker compose -f docker-compose.desktop.yml ps         # status and health
+docker compose -f docker-compose.desktop.yml logs -f    # logs
+docker compose -f docker-compose.desktop.yml restart    # restart
+docker compose -f docker-compose.desktop.yml down       # stop
 ```
 
-Agar tidak mengetik nama berkas terus, buat alias:
+To avoid typing the file name repeatedly, create an alias:
 
 ```bash
 alias wabot='docker compose -f docker-compose.desktop.yml'
@@ -117,59 +118,63 @@ PowerShell:
 function wabot { docker compose -f docker-compose.desktop.yml @args }
 ```
 
-## Data dan cadangan
+## Data and backups
 
-Dua folder di samping repo:
+Two folders next to the repository:
 
-- `data/` — basis data pesan, media, antrian Drive.
-- `auth-state/` — sesi WhatsApp, berkas mode 600.
+- `data/` — message database, media, Drive queue.
+- `auth-state/` — WhatsApp session, files mode 600.
 
-Salin keduanya untuk mencadangkan. Jangan bagikan `auth-state`. Siapa pun yang
-memilikinya bisa memakai nomor ini.
+Copy both to back up. Do not share `auth-state`. Anyone who has it can use
+this number.
 
-Pindah mesin: salin repo, salin `data/` dan `auth-state/`, lalu
+Moving machines: copy the repository, copy `data/` and `auth-state/`, then
 `docker compose -f docker-compose.desktop.yml up -d`.
 
-## Masalah yang umum
+## Common problems
 
-**`SQLITE_READONLY_DIRECTORY` atau `EACCES` saat mulai.** Container berjalan
-sebagai uid 1000, folder data milik pengguna lain. Dua jalan:
+**`SQLITE_READONLY_DIRECTORY` or `EACCES` at startup.** The container runs as
+uid 1000, and the data folder belongs to another user. Two ways out:
 
-- macOS dan Windows: hapus `user:` di `docker-compose.desktop.yml` (Docker
-  Desktop mengurus izin lewat virtiofs), lalu mulai ulang.
-- Linux: isi `WA_UID` dan `WA_GID` di `.env` dengan hasil `id -u` dan `id -g`.
+- macOS and Windows: remove `user:` in `docker-compose.desktop.yml` (Docker
+  Desktop handles permissions via virtiofs), then restart.
+- Linux: set `WA_UID` and `WA_GID` in `.env` to the output of `id -u` and
+  `id -g`.
 
-**Kode pairing kedaluwarsa.** Tunggu kode berikutnya di log. Jangan minta kode
-berulang tanpa jeda; WhatsApp membatasi.
+**Pairing code expired.** Wait for the next code in the log. Do not request
+codes repeatedly without a pause; WhatsApp rate-limits this.
 
-**`address already in use` untuk port.** Bot tidak membuka port masuk. Kalau
-muncul pesan itu, ada layanan lain yang bentrok; lihat `docker ps`.
+**`address already in use` for a port.** The bot opens no inbound port. If
+that message appears, another service conflicts; check `docker ps`.
 
-**Container sehat tetapi bot diam.** Periksa `ROUTER_ENDPOINT`. Juga cek bahwa
-`auth-state/` berasal dari nomor yang sama dan tidak dipakai proses lain.
+**Container healthy but the bot is silent.** Check `ROUTER_ENDPOINT`. Also
+check that `auth-state/` belongs to the same number and is not used by
+another process.
 
-## Uji yang sudah dijalankan
+## Tests that have been run
 
-Jalur bridge diuji di Linux sebagai tiruan Docker Desktop, memakai skrip
-`scripts/uji-desktop-linux.sh`. Hasil nyata:
+The bridge path was tested on Linux as a stand-in for Docker Desktop, using
+the script `scripts/uji-desktop-linux.sh`. Actual results:
 
-- Panggilan model dari container ke router di jaringan bridge: `http=200`,
-  balasan sesuai.
-- `node index.js --self-test` di jaringan bridge: `ok:true`.
-- Router di loopback mesin induk tidak terjangkau dari container, sesuai dugaan.
+- Model call from the container to the router on the bridge network:
+  `http=200`, reply as expected.
+- `node index.js --self-test` on the bridge network: `ok:true`.
+- A router on the host loopback is unreachable from the container, as
+  expected.
 
-Yang masih belum tersentuh: lapisan Docker Desktop sendiri di macOS dan Windows,
-yaitu virtiofs untuk izin berkas, DNS WSL2, dan proksi `host.docker.internal`
-milik Docker Desktop. Itu hanya bisa diuji di mesin aslinya.
+Still untouched: the Docker Desktop layer itself on macOS and Windows, namely
+virtiofs file permissions, WSL2 DNS, and Docker Desktop's
+`host.docker.internal` proxy. That can only be tested on the real machines.
 
-## Catatan firewall Linux
+## Linux firewall note
 
-Di Linux, container pada jaringan bridge yang menghubungi layanan di loopback
-mesin induk diblokir ufw (kebijakan bawaan: tolak masuk, tolak routed). Gejala:
-permintaan model berhenti sampai waktu habis. Dua jalan keluar:
+On Linux, a container on the bridge network contacting a service on the host
+loopback is blocked by ufw (default policy: deny incoming, deny routed).
+Symptom: model requests time out. Two ways out:
 
-- Izinkan subnet Docker ke port router saja:
+- Allow the Docker subnet to the router port only:
   `sudo ufw allow from 172.18.0.0/16 to any port 20128 proto tcp`
-- Pakai `network_mode: host` (khusus Linux) seperti `docker-compose.yml`.
+- Use `network_mode: host` (Linux only), as in `docker-compose.yml`.
 
-Docker Desktop tidak kena masalah ini karena permintaan lewat proksi di dalam VM.
+Docker Desktop does not hit this problem because requests go through a proxy
+inside the VM.
