@@ -1,199 +1,200 @@
 # WhatsApp Bot (Graveyard BOT)
 
-Bot WhatsApp pribadi untuk satu nomor. Node.js 22, Baileys 7, SQLite. Berjalan
-sebagai layanan pm2 di VPS, atau sebagai container Docker. Hermes Agent menjadi
-mesin jawab untuk fitur AI.
+A personal WhatsApp bot for a single number. Node.js 22, Baileys 7, SQLite.
+Runs as a pm2 service on a VPS, or as a Docker container. Hermes Agent is the
+answer engine for the AI features.
 
-Repo: https://github.com/lukmannurh/graveyard-whatsapp-bot
-Riwayat bot lama disimpan sebagai tag `arsip-bot-2025`, bukan branch.
+Repository: https://github.com/lukmannurh/graveyard-whatsapp-bot
+The old bot history is kept as the `arsip-bot-2025` tag, not a branch.
 
-## Fitur
+## Features
 
-Perintah publik, siapa saja di grup boleh pakai:
+Public commands, anyone in a group can use them:
 
-- `.menu` / `.help` — daftar perintah.
-- `.dl <link>` — unduh TikTok, Instagram Reels, Facebook, YouTube, X. Hasil ke DM.
-- `.split` — potong video jadi bagian 90 detik. Bisa `.split 30` atau `.split 90 <link>`.
-- `.s` / `.sticker` — foto atau video jadi stiker. Video dipotong 10 detik dan
-  dikompres. `-pad` untuk bingkai utuh, `-noaudio` untuk stiker diam.
-- Voice note ke `.s` — audio ditempel ke stiker.
+- `.menu` / `.help` — command list.
+- `.dl <link>` — download from TikTok, Instagram Reels, Facebook, YouTube, X. The result goes to DM.
+- `.split` — cut a video into 90-second parts. `.split 30` or `.split 90 <link>` also work.
+- `.s` / `.sticker` — turn a photo or video into a sticker. Video is cut to 10 seconds and compressed. `-pad` keeps the full frame, `-noaudio` makes a silent sticker.
+- Voice note replied with `.s` — the audio is attached to the sticker.
 
-Khusus master: jawaban AI di grup (anggota lain tidak memicu AI), dan
+Master only: AI answers in groups (other members do not trigger the AI), and
 `.status` / `.health`.
 
-Latar: antrean 4 jawaban bersamaan, dedupe pertanyaan 60 detik, validasi tautan
-mati (404, 410, DNS gagal), baca PDF dan DOCX sampai 8.000 karakter, riwayat
-pesan di SQLite dengan indeks pencarian, cache gambar dan video, balasan panjang
-dipotong di batas baris tanpa memutus tautan.
+Background behavior: a queue of 4 concurrent answers, 60-second question
+dedupe, dead-link validation (404, 410, DNS failure), PDF and DOCX reading up
+to 8,000 characters, message history in SQLite with a search index, image and
+video cache, and long replies split at line boundaries without breaking links.
 
-## Di mana bot bisa jalan
+## Where the bot can run
 
-Dua jalur terbukti: Linux dengan Node langsung, dan Docker di Linux x86_64.
+Two proven paths: Linux with Node directly, and Docker on Linux x86_64.
 
-**1. VPS Linux, Node langsung — dipakai sekarang.** Terbukti, 24 jam. Ubuntu
-24.04, 2 vCPU, RAM 7,6 GB, dijaga pm2; mesin reboot, bot naik lagi.
+**1. Linux VPS, Node directly — current setup.** Proven, 24 hours. Ubuntu
+24.04, 2 vCPU, 7.6 GB RAM, kept alive by pm2; after a reboot the bot comes
+back on its own.
 
-**2. Docker — jalur pindah mesin.** Terbukti di Linux x86_64. Dua target:
-`runtime` 547 MB (dengan ffmpeg dan yt-dlp), `runtime-slim` 318 MB (tanpa itu).
-Sudah dijalankan di dalam container: build, `--self-test`, uji murni 13/13,
-encode ffmpeg nyata, kode pairing dari volume kosong, SIGTERM rapi, healthcheck,
-`docker compose`, watchdog pemulihan, dan sesi WhatsApp asli. Build arm64 lolos
-di CI lewat emulasi qemu.
+**2. Docker — the move-to-another-machine path.** Proven on Linux x86_64. Two
+targets: `runtime` 547 MB (with ffmpeg and yt-dlp), `runtime-slim` 318 MB
+(without them). Verified inside a container: build, `--self-test`, pure tests
+13/13, real ffmpeg encode, pairing code from an empty volume, clean SIGTERM,
+healthcheck, `docker compose`, watchdog recovery, and a real WhatsApp session.
+The arm64 build passes in CI through qemu emulation.
 
-**3. macOS dan Windows lewat Docker Desktop.** Container tetap Linux; bedanya
-hanya jaringan, jadi pakai `docker-compose.desktop.yml`. Langkah:
+**3. macOS and Windows through Docker Desktop.** The container stays Linux;
+only networking differs, so use `docker-compose.desktop.yml`. Steps:
 [docs/DOCKER-DESKTOP.md](docs/DOCKER-DESKTOP.md).
 
-**4. Laptop Linux atau WSL, tanpa Docker.** Diuji di Ubuntu 24.04 bersih dan
-Alpine 3.21 bersih, di dalam container: `install.sh` selesai, `--self-test`
-`ok:true`, uji murni 13/13. Cocok untuk uji coba; untuk produksi, laptop tidur
-dan koneksi putus mematikan sesi WhatsApp.
+**4. Linux laptop or WSL, without Docker.** Tested on clean Ubuntu 24.04 and
+clean Alpine 3.21 inside containers: `install.sh` completes, `--self-test`
+`ok:true`, pure tests 13/13. Fine for trying it out; for production, a sleeping
+laptop and dropped connections kill the WhatsApp session.
 
-**5. Windows asli tanpa WSL.** Tidak didukung. Kode memakai perintah shell gaya
-Unix dan biner Linux. Pakai WSL atau Docker Desktop.
+**5. Native Windows without WSL.** Not supported. The code uses Unix-style
+shell commands and Linux binaries. Use WSL or Docker Desktop.
 
-**6. Raspberry Pi.** Build arm64 lolos di CI. ffmpeg berat untuk CPU kecil;
-RAM 1 GB kemungkinan tidak cukup untuk video.
+**6. Raspberry Pi.** The arm64 build passes in CI. ffmpeg is heavy for a small
+CPU; 1 GB RAM is probably not enough for video.
 
-Butuh OpenClaw? Tidak. Mesin jawab AI adalah Hermes Agent lewat CLI `hermes`.
+OpenClaw is not required. The AI answer engine is Hermes Agent through the
+`hermes` CLI.
 
-Tanpa Hermes, `.menu`, `.help`, `.dl`, `.split`, `.s`, stiker, dan unduhan tetap
-jalan. Yang mati: jawaban AI, ringkasan tautan, pencarian web.
+Without Hermes, `.menu`, `.help`, `.dl`, `.split`, `.s`, stickers, and
+downloads keep working. What stops: AI answers, link summaries, web search.
 
-## Yang wajib ada
+## Requirements
 
-- Node.js 22 (Baileys 7 menuntut Node modern). Skrip pasang menerima Node 20.
-- WhatsApp aktif untuk nomor bot. Kode pairing delapan huruf dicetak saat mulai.
-- `ffmpeg` dan `ffprobe` untuk stiker video, kompresi, dan `.split`.
-- Python 3.12 dengan `yt-dlp` (unduhan) dan `ddgs` (pencarian web).
-- `pdftotext` dari `poppler-utils` untuk membaca PDF.
-- `sharp` dan `better-sqlite3` lewat `npm ci`; keduanya modul native, jadi
-  `build-essential` dan `python3` diperlukan bila prebuild tidak tersedia.
+- Node.js 22 (Baileys 7 needs a modern Node). The install script accepts Node 20.
+- An active WhatsApp account for the bot number. An eight-letter pairing code is printed at startup.
+- `ffmpeg` and `ffprobe` for video stickers, compression, and `.split`.
+- Python 3.12 with `yt-dlp` (downloads) and `ddgs` (web search).
+- `pdftotext` from `poppler-utils` for reading PDFs.
+- `sharp` and `better-sqlite3` through `npm ci`; both are native modules, so `build-essential` and `python3` are needed when no prebuild is available.
 
-Opsional: Hermes Agent dan router model untuk fitur AI, pm2 atau systemd untuk
-penjagaan proses, token worker Luke bila dipakai.
+Optional: Hermes Agent and a model router for the AI features, pm2 or systemd
+for process supervision, Luke worker tokens if used.
 
-## Pasang
+## Install
 
-**Linux tanpa Docker.**
+**Linux without Docker.**
 
 ```bash
 git clone https://github.com/lukmannurh/graveyard-whatsapp-bot.git
 cd graveyard-whatsapp-bot
-bash scripts/install.sh      # cek alat, npm ci, uji mandiri
-cp .env.example .env         # isi ROUTER_API_KEY
-node index.js                # atau: pm2 start index.js --name wa-bridge
+bash scripts/install.sh      # check tools, npm ci, self-test
+cp .env.example .env         # fill in ROUTER_API_KEY
+node index.js                # or: pm2 start index.js --name wa-bridge
 ```
 
-Skrip memeriksa dua hal sebelum memasang dependensi, dan mencetak perintah
-perbaikan bila kurang:
+The script checks two things before installing dependencies and prints the
+fix command when something is missing:
 
-- Node di bawah 20. Repo Ubuntu 24.04 masih mengirim Node 18.
-- Alat build: `make`, `g++`, `python3`. Modul native (`better-sqlite3`, `sharp`)
-  dikompilasi bila prebuild tidak tersedia.
+- Node below 20. The Ubuntu 24.04 repository still ships Node 18.
+- Build tools: `make`, `g++`, `python3`. Native modules (`better-sqlite3`, `sharp`) are compiled when no prebuild is available.
 
 **Docker.**
 
 ```bash
 git clone https://github.com/lukmannurh/graveyard-whatsapp-bot.git
 cd graveyard-whatsapp-bot
-cp .env.example .env         # isi ROUTER_API_KEY, WA_UID, WA_GID
+cp .env.example .env         # fill in ROUTER_API_KEY, WA_UID, WA_GID
 docker compose up -d --build
 docker compose logs -f bot | grep -A4 "PAIRING CODE"
 ```
 
-Panduan: [docs/DOCKER.md](docs/DOCKER.md). macOS dan Windows:
+Guide: [docs/DOCKER.md](docs/DOCKER.md). macOS and Windows:
 [docs/DOCKER-DESKTOP.md](docs/DOCKER-DESKTOP.md).
 
-Venv Python terpisah, jangan pakai python sistem:
+Use a separate Python venv, not the system Python:
 
 ```bash
 python3 -m venv ~/web-tools-venv
 ~/web-tools-venv/bin/python3 -m pip install yt-dlp ddgs
 ```
 
-Jaga proses: `pm2 start index.js --name wa-bridge && pm2 save && pm2 startup`.
+Process supervision: `pm2 start index.js --name wa-bridge && pm2 save && pm2 startup`.
 
-## Jalan pertama
+## First run
 
-Bot mencetak kode pairing delapan huruf, bukan QR. Masukkan lewat WhatsApp →
-Perangkat tertaut → Tautkan dengan nomor telepon. Kode berlaku sekitar 60 detik;
-bila lewat, kode baru muncul di log. Hasil login disimpan di `auth-state/` dan
-tidak diminta lagi kecuali sesi dicabut.
+The bot prints an eight-letter pairing code, not a QR code. Enter it through
+WhatsApp -> Linked devices -> Link with phone number. The code is valid for
+about 60 seconds; if it expires, a new code appears in the log. The login is
+stored in `auth-state/` and is not asked again unless the session is revoked.
 
-## Path dan variabel lingkungan
+## Paths and environment variables
 
-Tidak ada path pemilik mesin di dalam kode. Semua dihitung di `src/paths.js`
-dan bisa diganti lewat env.
+No owner-machine paths live in the code. Everything is computed in
+`src/paths.js` and can be overridden through env vars.
 
-Bawaan: `WA_AUTH_DIR` = `<repo>/auth-state`, `WA_DATA_DIR` = `~/wa-data`,
+Defaults: `WA_AUTH_DIR` = `<repo>/auth-state`, `WA_DATA_DIR` = `~/wa-data`,
 `WA_DB_PATH` = `<WA_DATA_DIR>/messages.db`, `WA_MEDIA_TMP` = `/tmp/wa-media`,
 `WA_VISION_DIR` = `<WA_DATA_DIR>/media`, `WA_SCRATCH_DIR` =
 `<WA_DATA_DIR>/tmp_media`, `HERMES_HOME` = `~/.hermes`, `WA_YTDLP`,
 `WA_HERMES_BIN`, `WA_GAPI_SCRIPT`, `WA_MEDIA_FOLDER_HELPER`, `FFMPEG_BIN`,
-`FFPROBE_BIN`. Lain: `WA_HOME` (menolak `/`), `WA_VIEWONCE_DIR`, `WA_CMD_DIR`,
+`FFPROBE_BIN`. Others: `WA_HOME` (rejects `/`), `WA_VIEWONCE_DIR`, `WA_CMD_DIR`,
 `WA_GDRIVE_STORE`, `WA_GDRIVE_QUEUE`, `WA_PY_WEB_TOOLS`, `WA_PY_GOOGLE`.
 
-Saat mulai, `paths.assertReady()` memeriksa direktori basis data dan python web.
-Bila gagal, proses berhenti dengan pesan jelas. Fitur opsional yang alatnya
-tidak ada dicatat satu kali di log; bot tetap jalan.
+At startup, `paths.assertReady()` checks the database directory and the web
+Python. On failure the process stops with a clear message. Optional features
+whose tools are missing are logged once; the bot keeps running.
 
-Kunci rahasia dibaca dari `.env`: `ROUTER_API_KEY`, `ROUTER_MODEL`,
+Secrets are read from `.env`: `ROUTER_API_KEY`, `ROUTER_MODEL`,
 `WA_HERMES_MODEL`, `LUKE_WORKER1_TOKEN`, `LUKE_WORKER3_TOKEN`,
 `STICKER_TMP_DIR`, `STICKER_VERSION`, `ARCHIVE_STICKER`, `WA_PAIRING_DISABLED`,
 `LOG_LEVEL`, `WA_UID`, `WA_GID`.
 
-Router: `ROUTER_ENDPOINT` bawaan `http://127.0.0.1:20128/v1/chat/completions`.
-Router lain yang berbicara protokol OpenAI juga bisa.
+Router: `ROUTER_ENDPOINT` defaults to `http://127.0.0.1:20128/v1/chat/completions`.
+Any other router speaking the OpenAI protocol works too.
 
-## Uji
+## Tests
 
 ```bash
-npm test                    # semua uji
-npm run test:murni          # tanpa ffmpeg, sharp, python
-node tests/run.js crop      # berkas yang namanya memuat "crop"
-node index.js --self-test   # path, DB, modul; aman diulang
+npm test                    # all tests
+npm run test:murni          # without ffmpeg, sharp, python
+node tests/run.js crop      # files whose name contains "crop"
+node index.js --self-test   # paths, DB, modules; safe to repeat
 npm run lint                # ESLint
 ```
 
-Hasil terakhir di mesin ini: suite penuh 24 lulus, 0 gagal, 24 berkas. Uji murni
-13/13 di host dan di kedua image. Sebagian uji memanggil ffmpeg atau jaringan;
-gagal di mesin tanpa ffmpeg bukan cacat kode.
+Latest result on this machine: full suite 24 passed, 0 failed, 24 files. Pure
+tests 13/13 on the host and in both images. Some tests call ffmpeg or the
+network; failing on a machine without ffmpeg is not a code defect.
 
-CI GitHub punya empat job: sintaks dan lint dan uji murni, uji media, image
-Docker x86_64, image Docker arm64 lewat emulasi (diulang sampai tiga kali karena
-qemu kadang mati dengan SIGILL). Branch `main` dilindungi dua status check wajib.
+GitHub CI has four jobs: syntax, lint and pure tests; media tests; Docker
+x86_64 image; Docker arm64 image through emulation (retried up to three times
+because qemu sometimes dies with SIGILL). The `main` branch is protected by
+two required status checks.
 
-## Keamanan
+## Security
 
-`auth-state/` adalah kunci nomor ini. Siapa pun yang memegangnya bisa membuka sesi
-tanpa kode pairing. `.env` berisi token. Keduanya tidak boleh masuk repo atau
-dibagikan. Satu nomor hanya satu soket; dua proses dengan `auth-state/` sama akan
-saling memutus. Rincian: [SECURITY.md](SECURITY.md).
+`auth-state/` is the key to this number. Anyone holding it can open the
+session without a pairing code. `.env` holds tokens. Neither may enter the
+repository or be shared. One number means one socket; two processes with the
+same `auth-state/` will keep disconnecting each other. Details:
+[SECURITY.md](SECURITY.md).
 
-## Struktur
+## Structure
 
 ```
-index.js          titik masuk; pm2 dan systemd memanggil berkas ini
-src/config.js     nilai lingkungan
-src/paths.js      satu tempat penentuan path
+index.js          entry point; pm2 and systemd call this file
+src/config.js     environment values
+src/paths.js      the single place paths are decided
 src/logger.js     pino
-src/db.js         skema SQLite dan prepared statement
-src/prescan.js    pra-pencarian sebelum panggilan AI
-src/reply.js      potong balasan, bahasa, ekstrak keluaran Hermes
+src/db.js         SQLite schema and prepared statements
+src/prescan.js    pre-search before the AI call
+src/reply.js      reply splitting, language, Hermes output extraction
 src/handlers/     media.js, delete.js
 src/python/       downloader.py, doc-text.py, web_tools.py
 scripts/          pasang-*.py, install.sh, docker-watchdog.sh, gdrive
-tests/            run.js dan test-*.cjs
+tests/            run.js and test-*.cjs
 docs/             ARCHITECTURE.md, DOCKER.md, DOCKER-DESKTOP.md
 ```
 
-Aturan singkat: `index.js` tetap di akar karena pm2 dan unit systemd menunjuk ke
-sana. Modul fitur di `src/`, skrip Python di `src/python/`, uji tidak di akar
-dan tidak ikut produksi.
+Short rule: `index.js` stays at the root because pm2 and the systemd unit
+point there. Feature modules live in `src/`, Python scripts in `src/python/`,
+tests are not at the root and do not ship to production.
 
-Alur satu pesan dan aturan lapisan: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Message flow and layering rules: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Lisensi
+## License
 
 ISC.
