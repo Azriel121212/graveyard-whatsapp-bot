@@ -315,6 +315,50 @@ def _ig_headers() -> dict:
     return h
 
 
+BROWSER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ig_browser.py')
+IG_BROWSER_TIMEOUT = 150
+
+
+def browser_python() -> str | None:
+    """Penerjemah Python yang punya modul playwright (untuk jalur browser IG)."""
+    cands = [os.environ.get('WA_PY_BROWSER', ''),
+             os.path.expanduser('~/.venvs/ytdlp/bin/python'),
+             sys.executable]
+    for p in cands:
+        if not p or not os.path.exists(p):
+            continue
+        try:
+            r = subprocess.run([p, '-c', 'import playwright.sync_api'],
+                               capture_output=True, timeout=60)
+            if r.returncode == 0:
+                return p
+        except Exception:
+            continue
+    return None
+
+
+def ig_browser_fallback(url: str, outdir: str) -> dict | None:
+    """Jalur browser: Chromium memutar reel dengan cookie sesi, lalu segmen
+    video+audio diambil dari lalu lintas jaringan. Butuh cookie sesi."""
+    if not ig_cookies_path():
+        return None
+    py = browser_python()
+    if not py or not os.path.exists(BROWSER_SCRIPT):
+        return {'ok': False, 'error': 'NO_BROWSER'}
+    try:
+        r = subprocess.run([py, BROWSER_SCRIPT, url, outdir],
+                           capture_output=True, text=True, timeout=IG_BROWSER_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return {'ok': False, 'error': 'TIMEOUT'}
+    lines = [ln for ln in (r.stdout or '').strip().splitlines() if ln.startswith('{')]
+    if not lines:
+        return {'ok': False, 'error': 'NO_OUTPUT'}
+    try:
+        return json.loads(lines[-1])
+    except Exception:
+        return {'ok': False, 'error': 'BAD_OUTPUT'}
+
+
 def _ig_page(url: str, timeout: int = 25) -> str:
     import urllib.request
     req = urllib.request.Request(url, headers=_ig_headers())
@@ -495,6 +539,11 @@ def main() -> None:
         if ig and ig.get('ok'):
             print(json.dumps(ig)); return
         ig_err = (ig or {}).get('error')
+        # Jalur browser: HTTP biasa ditolak IG walau cookie benar. Chromium dengan
+        # sesi yang sama memutar reel, lalu segmen CDN diambil dari jaringan.
+        br = ig_browser_fallback(url, outdir)
+        if br and br.get('ok'):
+            print(json.dumps(br)); return
         if ig_err == 'VIDEO_BLOCKED':
             # Bila cookie sesi atau proxy tersedia, jangan menyerah di sini:
             # jalur yt-dlp masih punya peluang dengan sesi/proxy itu.

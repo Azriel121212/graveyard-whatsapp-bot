@@ -26,7 +26,7 @@ from datetime import datetime
 
 MAX_BYTES = 50 * 1024 * 1024
 WATCH_SEC = 10000          # milidetik menonton jaringan setelah halaman dibuka
-MAX_TRIES = 4              # kandidat video yang dicoba
+MAX_TRIES = 8              # kandidat video yang dicoba
 
 CHROME_CANDIDATES = (
     '/home/agentuser/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome',
@@ -106,7 +106,8 @@ def grab(url):
         b = pw.chromium.launch(executable_path=exe,
                                args=['--no-sandbox', '--disable-dev-shm-usage'])
         try:
-            ctx = b.new_context(viewport={'width': 1080, 'height': 1920}, user_agent=UA)
+            ctx = b.new_context(viewport={'width': 1080, 'height': 1920}, device_scale_factor=2,
+                                user_agent=UA)
             ctx.add_cookies(load_cookies())
             page = ctx.new_page()
             page.on('request', lambda r: seen.append(r.url) if '.mp4' in r.url else None)
