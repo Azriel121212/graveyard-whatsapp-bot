@@ -104,7 +104,10 @@ const mediaFingerprints = new Map(); // fp -> ts
 function mediaAlreadyHandled(fp) {
   if (!fp) return null;
   const now = Date.now();
-  for (const [k, t] of mediaFingerprints) if (now - t > 10 * 60000) mediaFingerprints.delete(k);
+  // Jendela pendek. Kiriman sama bisa datang dua kali (id "AC…" lalu salinan
+  // "3EB0…") dalam hitungan detik. Jendela 10 menit membuat pengguna yang
+  // sengaja mengulang perintah dengan media sama tidak dapat balasan apa pun.
+  for (const [k, t] of mediaFingerprints) if (now - t > 5000) mediaFingerprints.delete(k);
   if (mediaFingerprints.has(fp)) return 'duplikat-fingerprint';
   mediaFingerprints.set(fp, now);
   return null;
@@ -3031,13 +3034,15 @@ const STICKER_TMP = process.env.STICKER_TMP_DIR || path.join(require('os').tmpdi
  * Di sini penyusunan dilakukan sendiri, audio ditempel sebelum encode, lalu
  * relayMessage mengirim hasil akhirnya.
  */
-async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, quotedMsg, logger }) {
+async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, quotedMsg, logger, skipExif = false }) {
   // Klien WhatsApp membaca hash audio dari chunk EXIF di dalam WebP. Tanpa
   // `sound-sha256` di sana, audio ditolak dan klien hanya menampilkan
   // "Tidak bisa memutar suara stiker". Stiker diam dibungkus jadi animasi satu
   // bingkai karena audio hanya diputar pada stiker animasi.
   let stickerWithMeta = sticker;
-  try {
+  if (skipExif) {
+    logger.info({ webp: sticker.length, audioBytes: audioBuffer.length }, 'EXIF dilewati, byte asli dipakai');
+  } else try {
     const soundSha256 = require('crypto').createHash('sha256').update(audioBuffer).digest('base64');
     stickerWithMeta = injectWhatsAppExif(
       sticker,
@@ -3049,6 +3054,15 @@ async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, q
         'sound-sha256': soundSha256,
       },
       { forceAnimatedDurationMs: isAnimated ? 0 : 1000 },
+    );
+    logger.info(
+      {
+        webpMasuk: sticker.length,
+        webpKeluar: stickerWithMeta.length,
+        audioBytes: audioBuffer.length,
+        soundSha256: `${soundSha256.slice(0, 8)}...`,
+      },
+      'EXIF stiker bersuara disisipkan',
     );
   } catch (err) {
     // Gagal sisip EXIF tidak boleh membatalkan kiriman. Stiker tetap dikirim,
@@ -3100,7 +3114,31 @@ async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, q
   return full.key.id;
 }
 
+// Diagnostik sementara: kirim ulang stiker bersuara ASLI yang pernah masuk ke
+// bot, byte apa adanya (EXIF asli, audio asli). Tujuan: memisahkan dua sebab.
+// Kalau stiker ini berbunyi, format buatan bot yang salah. Kalau tidak, fitur
+// stiker bersuara belum aktif untuk akun, dan perubahan bot tidak menolong.
+const SOUND_REF_DIR = '/home/agentuser/wa-data/sound-ref';
+async function sendReferenceSoundSticker({ sock, msg, chatId, senderJid, logger }) {
+  const webp = fs.readFileSync(path.join(SOUND_REF_DIR, 'sticker.webp'));
+  const ogg = fs.readFileSync(path.join(SOUND_REF_DIR, 'audio.ogg'));
+  await sendSoundSticker({
+    sock, jid: senderJid, sticker: webp, isAnimated: true,
+    audioBuffer: ogg, quotedMsg: null, logger, skipExif: true,
+  });
+  await sock.sendMessage(chatId, { text: 'Stiker uji dikirim: byte asli WhatsApp, bukan buatan bot. Buka, ketuk ikon speaker, lalu kabari berbunyi atau tidak.' }, { quoted: msg });
+  logger.info({ webp: webp.length, audio: ogg.length }, 'Stiker uji acuan terkirim');
+}
+
 async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, senderJid, logger }) {
+  if (/^[.!\/]ujis$/i.test(String(text || '').trim())) {
+    try {
+      await sendReferenceSoundSticker({ sock, msg, chatId, senderJid, logger });
+    } catch (err) {
+      logger.warn({ err: err.message }, 'Stiker uji acuan gagal dikirim');
+    }
+    return true;
+  }
   const parsedCmd = parseStickerCommand(text);
   if (!parsedCmd) return false;
   const { token, wantAudio, stickerFit, singleVersion } = parsedCmd;
