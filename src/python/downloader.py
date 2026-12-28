@@ -216,23 +216,80 @@ def ig_cookies_path():
 
 
 def _ig_cookie_header() -> str:
-    """Rakit header Cookie dari berkas Netscape. Gagal baca -> string kosong."""
+    """Rakit header Cookie dari berkas Netscape ATAU JSON (Cookie-Editor).
+    Gagal baca -> string kosong."""
     path = ig_cookies_path()
     if not path:
         return ''
     jar = {}
     try:
         with open(path, encoding='utf-8', errors='replace') as f:
-            for line in f:
-                line = line.rstrip('\n')
-                if not line or line.startswith('#'):
-                    continue
-                parts = line.split('\t')
-                if len(parts) >= 7 and parts[5] and parts[6]:
-                    jar[parts[5]] = parts[6]
+            text = f.read()
     except Exception:
         return ''
+    stripped = text.lstrip()
+    if stripped[:1] in ('[', '{'):
+        # Ekspor JSON (Cookie-Editor / EditThisCookie): [{"name":..,"value":..}]
+        try:
+            import json as _json
+            data = _json.loads(text)
+            items = data if isinstance(data, list) else data.get('cookies', [])
+            for it in items:
+                if isinstance(it, dict) and it.get('name') and it.get('value') is not None:
+                    jar[it['name']] = str(it['value'])
+        except Exception:
+            return ''
+    else:
+        for line in text.splitlines():
+            if not line.strip() or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) >= 7 and parts[5] and parts[6]:
+                jar[parts[5]] = parts[6]
+    if not jar.get('sessionid'):
+        return ''
     return '; '.join(f'{k}={v}' for k, v in jar.items() if k in IG_COOKIE_NAMES)
+
+
+def ig_cookies_for_ytdlp():
+    """Path cookie format Netscape untuk yt-dlp.
+    Berkas JSON (Cookie-Editor) diubah ke Netscape sementara (600), lalu dipakai.
+    """
+    path = ig_cookies_path()
+    if not path:
+        return None
+    # Tolak berkas tanpa sessionid: yt-dlp akan gagal dgn pesan membingungkan.
+    if not _ig_cookie_header():
+        return None
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+    except Exception:
+        return None
+    if text.lstrip()[:1] not in ('[', '{'):
+        return path
+    jar = {}
+    try:
+        import json as _json
+        data = _json.loads(text)
+        items = data if isinstance(data, list) else data.get('cookies', [])
+        for it in items:
+            if isinstance(it, dict) and it.get('name') and it.get('value') is not None:
+                jar[it['name']] = str(it['value'])
+    except Exception:
+        return None
+    if not jar.get('sessionid'):
+        return None
+    tmp = os.path.join('/dev/shm', 'ig-cookies-netscape.txt')
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write('# Netscape HTTP Cookie File\n')
+            for name, val in jar.items():
+                f.write(f'.instagram.com\tTRUE\t/\tTRUE\t0\t{name}\t{val}\n')
+    except Exception:
+        return None
+    return tmp
 
 
 def _egress_proxy() -> str:
@@ -522,7 +579,7 @@ def main() -> None:
     # Jalur keluar alternatif: cookie sesi IG dan/atau proxy (WA_EGRESS_PROXY).
     # Cookie juga dipakai _ig_page/_ig_oembed lewat _ig_headers().
     if re.search(r'instagram\.com|instagr\.am', url, re.I):
-        ck = ig_cookies_path()
+        ck = ig_cookies_for_ytdlp()
         if ck:
             cmd += ['--cookies', ck]
     if _egress_proxy():
