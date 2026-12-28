@@ -48,11 +48,13 @@ YT_FMT_AUDIO = 'bestaudio[ext=m4a]/bestaudio'
 
 
 def ytdlp_bin():
-    """Path yt-dlp: env WA_YTDLP, lalu PATH sistem, lalu ~/.local/bin."""
+    """Path yt-dlp: env WA_YTDLP, venv khusus (versi terbaru), lalu PATH sistem."""
     env = os.environ.get('WA_YTDLP', '').strip()
     if env and os.path.exists(env):
         return env
-    for cand in ('/usr/local/bin/yt-dlp', os.path.expanduser('~/.local/bin/yt-dlp')):
+    for cand in (os.path.expanduser('~/.venvs/ytdlp/bin/yt-dlp'),
+                 '/usr/local/bin/yt-dlp',
+                 os.path.expanduser('~/.local/bin/yt-dlp')):
         if os.path.exists(cand):
             return cand
     return shutil.which('yt-dlp') or 'yt-dlp'
@@ -194,13 +196,72 @@ def fb_fallback(url: str, outdir: str) -> dict | None:
 IG_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
 
 
+# --- Jalur keluar alternatif untuk Instagram -------------------------------
+# IP datacenter ditolak IG walau tanpa region lock: semua jalur anonim
+# (embed, oEmbed, api/v1, graphql, yt-dlp, TLS impersonate) dibalas halaman
+# login atau "empty media response". Dua jalan keluar yang tersedia:
+#   1. Sesi login: berkas cookie Netscape di WA_IG_COOKIES atau
+#      ~/wa-data/ig-cookies.txt (chmod 600). Cookie tidak pernah dicetak.
+#   2. Proxy keluar: env WA_EGRESS_PROXY (http://user:pass@host:port).
+IG_COOKIE_NAMES = ('sessionid', 'csrftoken', 'ds_user_id', 'mid', 'ig_did', 'rur')
+
+
+def ig_cookies_path():
+    """Path berkas cookie IG yang ada, atau None."""
+    env = os.environ.get('WA_IG_COOKIES', '').strip()
+    for p in (env, os.path.expanduser('~/wa-data/ig-cookies.txt')):
+        if p and os.path.exists(p):
+            return p
+    return None
+
+
+def _ig_cookie_header() -> str:
+    """Rakit header Cookie dari berkas Netscape. Gagal baca -> string kosong."""
+    path = ig_cookies_path()
+    if not path:
+        return ''
+    jar = {}
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                line = line.rstrip('\n')
+                if not line or line.startswith('#'):
+                    continue
+                parts = line.split('\t')
+                if len(parts) >= 7 and parts[5] and parts[6]:
+                    jar[parts[5]] = parts[6]
+    except Exception:
+        return ''
+    return '; '.join(f'{k}={v}' for k, v in jar.items() if k in IG_COOKIE_NAMES)
+
+
+def _egress_proxy() -> str:
+    return os.environ.get('WA_EGRESS_PROXY', '').strip()
+
+
+def _ig_open(req, timeout: int):
+    """Buka URL IG lewat proxy bila WA_EGRESS_PROXY diisi."""
+    import urllib.request
+    proxy = _egress_proxy()
+    if proxy:
+        op = urllib.request.build_opener(
+            urllib.request.ProxyHandler({'http': proxy, 'https': proxy}))
+        return op.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _ig_headers() -> dict:
+    h = {'User-Agent': IG_UA, 'Accept-Language': 'en-US,en;q=0.9'}
+    ck = _ig_cookie_header()
+    if ck:
+        h['Cookie'] = ck
+    return h
+
+
 def _ig_page(url: str, timeout: int = 25) -> str:
     import urllib.request
-    req = urllib.request.Request(url, headers={
-        'User-Agent': IG_UA,
-        'Accept-Language': 'en-US,en;q=0.9',
-    })
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    req = urllib.request.Request(url, headers=_ig_headers())
+    with _ig_open(req, timeout) as r:
         return r.read().decode('utf-8', 'replace')
 
 
@@ -214,12 +275,10 @@ def _ig_oembed(url: str, timeout: int = 12) -> dict | None:
     try:
         q = ('https://www.instagram.com/api/v1/oembed/?url='
              + urllib.parse.quote(url, safe=''))
-        req = urllib.request.Request(q, headers={
-            'User-Agent': IG_UA,
-            'X-IG-App-ID': IG_APP_ID,
-            'Accept': 'application/json',
-        })
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        hdr = _ig_headers()
+        hdr.update({'X-IG-App-ID': IG_APP_ID, 'Accept': 'application/json'})
+        req = urllib.request.Request(q, headers=hdr)
+        with _ig_open(req, timeout) as r:
             d = _json.loads(r.read().decode('utf-8', 'replace'))
         return {'ok': True, 'title': (d.get('title') or '').strip()[:100] or None,
                 'thumb': d.get('thumbnail_url')}
@@ -294,8 +353,8 @@ def ig_fallback(url: str, outdir: str) -> dict | None:
             if ig_thumb and not wants_video:
                 os.makedirs(outdir, exist_ok=True)
                 out = os.path.join(outdir, f'dl-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}.jpg')
-                req = urllib.request.Request(ig_thumb, headers={'User-Agent': IG_UA})
-                with urllib.request.urlopen(req, timeout=90) as r, open(out, 'wb') as f:
+                req = urllib.request.Request(ig_thumb, headers=_ig_headers())
+                with _ig_open(req, 90) as r, open(out, 'wb') as f:
                     while True:
                         chunk = r.read(1 << 20)
                         if not chunk:
@@ -339,8 +398,8 @@ def ig_fallback(url: str, outdir: str) -> dict | None:
         os.makedirs(outdir, exist_ok=True)
         ext = 'jpg' if is_photo else 'mp4'
         out = os.path.join(outdir, f'dl-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}.{ext}')
-        req = urllib.request.Request(src, headers={'User-Agent': IG_UA})
-        with urllib.request.urlopen(req, timeout=90) as r, open(out, 'wb') as f:
+        req = urllib.request.Request(src, headers=_ig_headers())
+        with _ig_open(req, 90) as r, open(out, 'wb') as f:
             while True:
                 chunk = r.read(1 << 20)
                 if not chunk:
@@ -380,10 +439,15 @@ def main() -> None:
             print(json.dumps(ig)); return
         ig_err = (ig or {}).get('error')
         if ig_err == 'VIDEO_BLOCKED':
-            fail("Link ini video Reel. Instagram tidak memberi berkas video ke server ini "
-                 "(IP datacenter dibatasi), dan bot sengaja tidak mengirim gambar sampul "
-                 "sebagai pengganti video. Unduh link ini dari HP atau IP rumah. "
-                 "Mencoba ulang dari sini tidak akan menolong.")
+            # Bila cookie sesi atau proxy tersedia, jangan menyerah di sini:
+            # jalur yt-dlp masih punya peluang dengan sesi/proxy itu.
+            if not (ig_cookies_path() or _egress_proxy()):
+                fail("Link ini video Reel. Instagram menolak memberi berkas video ke server ini "
+                     "(IP datacenter ini masuk daftar blokir IG). Bot sengaja tidak mengirim "
+                     "gambar sampul sebagai pengganti video. Dua jalan keluar: (1) isi sesi IG "
+                     "lewat berkas cookie di ~/wa-data/ig-cookies.txt, atau (2) pasang proxy "
+                     "keluar non-datacenter di env WA_EGRESS_PROXY. Tanpa salah satu itu, "
+                     "mencoba ulang dari sini tidak akan menolong.")
         if ig_err == 'UNAVAILABLE':
             fail("Unduh Instagram gagal dari server ini: IG membatasi akses IP datacenter "
                  "(embed & oEmbed diblokir/rate-limit), jadi bot tidak bisa membedakan "
@@ -455,6 +519,15 @@ def main() -> None:
         cmd += ['-f', 'best[filesize<45M]/best']
         cmd += ['--merge-output-format', 'mp4']
 
+    # Jalur keluar alternatif: cookie sesi IG dan/atau proxy (WA_EGRESS_PROXY).
+    # Cookie juga dipakai _ig_page/_ig_oembed lewat _ig_headers().
+    if re.search(r'instagram\.com|instagr\.am', url, re.I):
+        ck = ig_cookies_path()
+        if ck:
+            cmd += ['--cookies', ck]
+    if _egress_proxy():
+        cmd += ['--proxy', _egress_proxy()]
+
     cmd += ['--print', 'META_TITLE:%(title)s', '--no-simulate']
     cmd.append(url)
 
@@ -507,9 +580,10 @@ def main() -> None:
         if re.search(r'instagram\.com|instagr\.am', url, re.I):
             blob_low = ((proc.stderr or '') + (proc.stdout or '')).lower()
             if 'empty media response' in blob_low or "isn't available to everyone" in blob_low:
-                fail("Video Instagram ini tidak bisa diunduh karena dibatasi audiens "
-                     "(hanya pengikut tertentu / teman dekat / arsip) atau sudah dihapus. "
-                     "Video publik biasa bisa diunduh — coba link lain.")
+                fail("Instagram menolak permintaan dari server ini: server balas 'empty media "
+                     "response'. Ini blokir IP datacenter, bukan tanda video privat. Video yang "
+                     "sama berhasil diunduh dari IP rumah. Perbaikan: cookie sesi IG di "
+                     "~/wa-data/ig-cookies.txt atau proxy keluar di env WA_EGRESS_PROXY.")
             if '429' in blob_low or 'too many requests' in blob_low:
                 fail("Instagram membatasi permintaan dari server ini (rate-limit). "
                      "Tunggu ±1-2 menit lalu coba lagi — biasanya berhasil.")
