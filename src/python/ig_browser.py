@@ -37,6 +37,8 @@ CHROME_CANDIDATES = (
 
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')
+PROFILE_DIR = os.path.expanduser('~/wa-data/ig-profile')
+VIDEO_URL_RE = re.compile(r'instagram\.com/(reel|reels|tv)/', re.I)
 
 
 def fail(msg):
@@ -96,31 +98,56 @@ def base_url(u):
 
 
 def grab(url):
-    """Buka halaman dan kembalikan daftar URL CDN unik."""
+    """Buka halaman dengan profil tetap. Kembalikan dict info halaman."""
     from playwright.sync_api import sync_playwright
     exe = find_chrome()
     if not exe:
         fail('CHROME_MISSING')
+    os.makedirs(PROFILE_DIR, mode=0o700, exist_ok=True)
     seen = []
+    og = title = ''
+    walled = False
     with sync_playwright() as pw:
-        b = pw.chromium.launch(executable_path=exe,
-                               args=['--no-sandbox', '--disable-dev-shm-usage'])
+        ctx = pw.chromium.launch_persistent_context(
+            PROFILE_DIR, executable_path=exe, headless=True,
+            viewport={'width': 1080, 'height': 1920}, device_scale_factor=2,
+            user_agent=UA, args=['--no-sandbox', '--disable-dev-shm-usage'])
         try:
-            ctx = b.new_context(viewport={'width': 1080, 'height': 1920}, device_scale_factor=2,
-                                user_agent=UA)
-            ctx.add_cookies(load_cookies())
-            page = ctx.new_page()
+            # Profil tetap menyimpan sesi. Bila belum ada sessionid, suntik dari berkas.
+            names = {c.get('name') for c in ctx.cookies()}
+            if 'sessionid' not in names:
+                ctx.add_cookies(load_cookies())
+            # Kurangi jejak otomasi: IG mencabut sesi bila melihat navigator.webdriver.
+            try:
+                ctx.add_init_script(
+                    "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});"
+                    "Object.defineProperty(navigator,'languages',{get:()=>['id-ID','en-US']});")
+            except Exception:
+                pass
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page.on('request', lambda r: seen.append(r.url) if '.mp4' in r.url else None)
             page.goto(url, wait_until='domcontentloaded', timeout=45000)
             page.wait_for_timeout(WATCH_SEC)
+            try:
+                st = page.evaluate(
+                    "() => {const m=document.querySelector('meta[property=\"og:image\"]');"
+                    "const b=document.body.innerText||'';"
+                    "return {og: m ? m.content : '', title: document.title||'',"
+                    "wall: b.includes('Log in') || b.includes('Masuk'),"
+                    "vids: document.querySelectorAll('video').length}}")
+                og = st.get('og') or ''
+                title = (st.get('title') or '').split('\u2022')[0].split('|')[0].strip()
+                walled = bool(st.get('wall')) and not st.get('vids')
+            except Exception:
+                pass
         finally:
-            b.close()
+            ctx.close()
     uniq = []
     for u in seen:
         b2 = base_url(u)
         if b2 not in uniq:
             uniq.append(b2)
-    return uniq
+    return {'segments': uniq, 'og': og, 'title': title, 'walled': walled}
 
 
 def fetch(u, path):
@@ -171,10 +198,35 @@ def main():
         fail('COOKIES_MISSING')
 
     try:
-        urls = grab(url)
+        info = grab(url)
     except Exception as e:
         fail('BROWSER_GAGAL:' + type(e).__name__)
+    urls = info['segments']
+    if not urls and info.get('walled'):
+        # Login wall / sesi dicabut IG. Jangan pernah kirim gambar halaman login.
+        fail('SESSION_DEAD')
     if not urls:
+        # Bukan video: postingan foto. og:image adalah gambar resolusi penuh.
+        # Reel/tv tidak boleh jatuh ke gambar sampul.
+        if VIDEO_URL_RE.search(url):
+            fail('VIDEO_BLOCKED')
+        og = info.get('og') or ''
+        if og.startswith('http'):
+            tmp0 = tempfile.mkdtemp(prefix='igimg-', dir='/dev/shm')
+            try:
+                p = os.path.join(tmp0, 'i.jpg')
+                if fetch(og, p) and os.path.getsize(p) > 5 * 1024:
+                    out = os.path.join(outdir,
+                                       f'dl-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}.jpg')
+                    shutil.copyfile(p, out)
+                    print(json.dumps({"ok": True, "kind": "image", "path": out,
+                                      "title": info.get('title') or None,
+                                      "size": os.path.getsize(out)}))
+                    return
+            except Exception:
+                pass
+            finally:
+                shutil.rmtree(tmp0, ignore_errors=True)
         fail('NO_STREAM')
 
     tmp = tempfile.mkdtemp(prefix='igseg-', dir='/dev/shm')
@@ -238,7 +290,7 @@ def main():
             os.remove(final)
             fail('TOO_LARGE')
         print(json.dumps({"ok": True, "kind": "video", "path": final,
-                          "title": None, "size": size}))
+                          "title": info.get('title') or None, "size": size}))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

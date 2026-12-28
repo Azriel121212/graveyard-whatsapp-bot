@@ -544,6 +544,14 @@ def main() -> None:
         br = ig_browser_fallback(url, outdir)
         if br and br.get('ok'):
             print(json.dumps(br)); return
+        br_err = (br or {}).get('error')
+        if br_err == 'SESSION_DEAD':
+            fail("Sesi Instagram di ~/wa-data/ig-cookies.txt sudah dicabut oleh IG "
+                 "(halaman dibuka kembali ke halaman login). Cookie lama tidak bisa dipakai "
+                 "lagi. Ekspor ulang cookie dari browser yang masih login, timpa berkas itu. "
+                 "Jangan logout di HP — logout membatalkan sesi yang diekspor.")
+        if br_err == 'VIDEO_BLOCKED':
+            ig_err = 'VIDEO_BLOCKED'
         if ig_err == 'VIDEO_BLOCKED':
             # Bila cookie sesi atau proxy tersedia, jangan menyerah di sini:
             # jalur yt-dlp masih punya peluang dengan sesi/proxy itu.
