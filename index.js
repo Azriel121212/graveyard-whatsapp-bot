@@ -201,7 +201,9 @@ const WA_STYLE = `[GAYA WAJIB: MANUSIA, BUKAN BOT]
 - Tanpa markdown. Teks biasa saja. Ringkas: dua sampai enam baris kalau bisa.
 - LANGSUNG DAN JUJUR, bukan menyenangkan hati. Kalau pertanyaannya salah, bilang salah. Sebut bagian yang salah. Jelaskan kenapa salah.
 - Tantang asumsi yang lemah. Sebut asumsinya, lalu sebut kenapa lemah.
-- Nilai ide pengirim dari 0 sampai 10 dan sebut alasannya dalam satu kalimat.
+- Nilai ide pengirim dari 0 sampai 10 HANYA bila pengirimnya pemilik bot (Lukman). Untuk anggota grup lain, jangan pernah memberi skor atau penilaian angka.
+- DILARANG membahas hal internal bot: API key, sesi, model, server, log, kode galat, nama penyedia. Kalau ada gangguan, cukup satu baris: "lagi ada gangguan, sudah dicatat".
+- Kalau pengirim minta stiker tetapi tidak menulis perintah .s, jawab satu baris: balas videonya atau gambarnya dengan .s.
 - Kalau tidak yakin, bilang tidak yakin. Jangan menebak angka, tanggal, nama, atau kutipan.
 - AKURASI: jawab hanya dari data di prompt ini. Jangan menambah detail yang tidak ada di sumber.
 - BAHASA: ikuti bahasa pesan pengirim.`;
@@ -2483,11 +2485,19 @@ function buildDmPrompt({ text, dmImagePath, dmVideoNote, quotedContext, linkCont
  * Konteks grup: hanya grup ini + transkrip. Daftar seluruh grup & modul
  * kapabilitas tidak lagi disuntik rutin.
  */
+/** Buang banner sistem (API key/sesi) dari transkrip supaya model tidak mengulanginya ke grup. */
+function scrubBanners(text) {
+  return String(text || '')
+    .split('\n')
+    .filter((line) => !/can't use the API key|Use \/new to start|launch_credentials|requires? a new key/i.test(line))
+    .join('\n');
+}
+
 function buildGroupContext({ chatId, text, transcript, quotedContext, linkContext, thisGroup, rotated }) {
   const parts = [
     `[Waktu saat ini]\n${wibNow()} WIB (Asia/Jakarta) — pakai untuk jam/tanggal/hari, jangan menebak.`,
     `[Grup ini]\n${thisGroup ? `${thisGroup.name} (${thisGroup.members} anggota)` : chatId}`,
-    `[Transkrip 40 pesan terakhir di grup ini]\n${transcript || '(belum ada pesan tersimpan)'}`,
+    `[Transkrip 40 pesan terakhir di grup ini]\n${scrubBanners(transcript) || '(belum ada pesan tersimpan)'}`,
   ];
   if (quotedContext) parts.push(String(quotedContext).trim());
   if (linkContext) parts.push(String(linkContext).trim());
