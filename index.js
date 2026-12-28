@@ -136,6 +136,7 @@ const { tryAnswerFootball, tryAnswerFootballWithMeta, isPredictionQuery, buildPr
 const { buildMediaName, extFromMime, markRevoked, unwrapViewOnce, unwrapMessage, mediaNode, isViewOnceMedia, deepFindMedia } = require('./src/media-naming');
 const sharp = require('sharp');
 const { makeSticker, imageToStickerScaled, videoToSticker, stickerPayload, StickerError, MAX_SECONDS: STICKER_SECONDS } = require('./src/sticker');
+const { injectWhatsAppExif } = require('./src/sticker-exif');
 const {
   installEncodePatch,
   installDecodePatch,
@@ -3031,12 +3032,37 @@ const STICKER_TMP = process.env.STICKER_TMP_DIR || path.join(require('os').tmpdi
  * relayMessage mengirim hasil akhirnya.
  */
 async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, quotedMsg, logger }) {
+  // Klien WhatsApp membaca hash audio dari chunk EXIF di dalam WebP. Tanpa
+  // `sound-sha256` di sana, audio ditolak dan klien hanya menampilkan
+  // "Tidak bisa memutar suara stiker". Stiker diam dibungkus jadi animasi satu
+  // bingkai karena audio hanya diputar pada stiker animasi.
+  let stickerWithMeta = sticker;
+  try {
+    const soundSha256 = require('crypto').createHash('sha256').update(audioBuffer).digest('base64');
+    stickerWithMeta = injectWhatsAppExif(
+      sticker,
+      {
+        'sticker-pack-id': 'graveyard-whatsapp-bot',
+        'sticker-pack-name': 'Graveyard BOT',
+        'sticker-pack-publisher': 'Lukman Nur Hakim',
+        emojis: ['🔊'],
+        'sound-sha256': soundSha256,
+      },
+      { forceAnimatedDurationMs: isAnimated ? 0 : 1000 },
+    );
+  } catch (err) {
+    // Gagal sisip EXIF tidak boleh membatalkan kiriman. Stiker tetap dikirim,
+    // tetapi audio kemungkinan ditolak klien.
+    logger.warn({ err: err.message }, 'EXIF stiker bersuara gagal disisipkan');
+  }
+
   const prep = await prepareWAMessageMedia(
-    { sticker, isAnimated: !!isAnimated, width: 512, height: 512 },
+    { sticker: stickerWithMeta, isAnimated: true, width: 512, height: 512 },
     { upload: sock.waUploadToServer, logger },
   );
   const sm = prep.stickerMessage;
   if (!sm) throw new Error('stiker gagal disiapkan');
+  sm.emojis = '🔊';
 
   const audioPrep = await prepareWAMessageMedia(
     { audio: audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: false },

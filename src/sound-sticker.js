@@ -104,10 +104,14 @@ function installEncodePatch(logger) {
     const stickerBytes = proto.Message.StickerMessage.encode(stickerCopy).finish();
     const audioBytes = proto.Message.AudioMessage.encode(audio).finish();
 
-    // StickerMessage: field biasa, lalu 24 = 0, lalu 26 = AudioMessage.
+    // StickerMessage: field biasa, lalu 24 = 0, 25 = emoji (opsional), 26 = AudioMessage.
+    const emojiBytes = sticker.emojis
+      ? lenField(25, Buffer.from(String(sticker.emojis), 'utf8'))
+      : null;
     const stickerInner = Buffer.concat([
       stickerBytes,
       varField(24, 0),
+      ...(emojiBytes ? [emojiBytes] : []),
       lenField(26, audioBytes),
     ]);
     // Message: 26 = StickerMessage.
@@ -188,6 +192,20 @@ function installDecodePatch(logger) {
       }
     } catch (_) { raw = null; }
     if (!raw || raw.length === 0) return result;
+
+    // Rekam byte mentah pesan tanpa tipe konten yang dikenal. Stiker suara asli
+    // dari klien WhatsApp masuk jalur ini. Rekaman ini satu-satunya referensi
+    // format bila stiker kiriman bot ditolak klien. Dedupe per hash, batas 2 MB.
+    try {
+      const dumpDir = process.env.WA_SOUND_DUMP_DIR || path.join(require('os').homedir(), 'wa-data', 'sound-dump');
+      fs.mkdirSync(dumpDir, { recursive: true });
+      const h = require('crypto').createHash('sha1').update(raw).digest('hex').slice(0, 16);
+      const fp = path.join(dumpDir, `raw-${h}.bin`);
+      if (!fs.existsSync(fp) && raw.length <= 2 * 1024 * 1024) {
+        fs.writeFileSync(fp, raw);
+        if (logger) logger.info({ bytes: raw.length, file: fp }, 'Rekaman pesan tanpa tipe konten disimpan');
+      }
+    } catch (_) { /* perekaman best-effort, tidak boleh mengganggu decode */ }
 
     const inner = extractField(raw, 134, 2);
     if (!inner) return result;
