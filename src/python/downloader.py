@@ -259,6 +259,9 @@ def ig_fallback(url: str, outdir: str) -> dict | None:
         ig_title = (ob or {}).get('title') if isinstance(ob, dict) else None
         ig_thumb = (ob or {}).get('thumb') if isinstance(ob, dict) else None
         is_reel = bool(re.search(r'/(?:reel|reels)/', url, re.I))
+        # Permintaan video tidak boleh turun jadi gambar sampul. Reel/tv SELALU video,
+        # jadi halaman embed tanpa mp4 berarti IG menolak, bukan berarti postingannya foto.
+        wants_video = bool(re.search(r'/(?:reel|reels|tv)/', url, re.I))
         bases = ['reel', 'p'] if is_reel else ['p', 'reel']
         suffixes = ['embed/captioned/', 'embed/']
         page, broken, has_video = '', False, False
@@ -287,7 +290,8 @@ def ig_fallback(url: str, outdir: str) -> dict | None:
             # Postingan foto tertentu tidak memuat display_url di halaman embed,
             # tapi oEmbed masih memberi thumbnail. Pakai itu (resolusi lebih kecil)
             # daripada gagal total — pengguna tetap dapat gambarnya.
-            if ig_thumb:
+            # KECUALI untuk reel/tv: sampul bukan pengganti video.
+            if ig_thumb and not wants_video:
                 os.makedirs(outdir, exist_ok=True)
                 out = os.path.join(outdir, f'dl-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}.jpg')
                 req = urllib.request.Request(ig_thumb, headers={'User-Agent': IG_UA})
@@ -302,6 +306,8 @@ def ig_fallback(url: str, outdir: str) -> dict | None:
                     return {'ok': True, 'kind': 'image', 'path': out,
                             'title': (ig_title or '') + ' (kualitas thumbnail)' if ig_title else 'thumbnail',
                             'size': size}
+            if wants_video:
+                return {'ok': False, 'error': 'VIDEO_BLOCKED'}
             return {'ok': False, 'error': 'UNAVAILABLE' if broken else 'NO_SOURCE'}
         # HTML IG memuat JSON ber-escape ganda (\\/ dan \\u0026) — normalisasi dulu
         flat = page.replace('\\\\/', '/').replace('\\/', '/').replace('\\u0026', '&')
@@ -312,8 +318,14 @@ def ig_fallback(url: str, outdir: str) -> dict | None:
             cands = re.findall(r'"(https?://[^"]+?\.mp4[^"]*)"', flat)
         is_photo = False
         if not cands:
-            # Postingan foto (single / carousel): tidak ada mp4, tapi ada display_url
+            # Postingan foto (single / carousel): tidak ada mp4, tapi ada display_url.
+            # Untuk reel/tv atau halaman yang menandai dirinya video, display_url
+            # hanyalah sampul — jangan pernah dikirim sebagai hasil.
+            page_is_video = bool(re.search(r'"is_video"\s*:\s*true|"video_duration"|"video_versions"', flat, re.I))
             cands = re.findall(r'"(?:display_url|thumbnail_src)":"(https?://[^"]+\.jpg[^"]*)"', flat)
+            if wants_video or page_is_video:
+                cands = []
+                return {'ok': False, 'error': 'VIDEO_BLOCKED'}
             is_photo = bool(cands)
         if not cands:
             return {'ok': False, 'error': 'NO_SOURCE'}
@@ -367,6 +379,11 @@ def main() -> None:
         if ig and ig.get('ok'):
             print(json.dumps(ig)); return
         ig_err = (ig or {}).get('error')
+        if ig_err == 'VIDEO_BLOCKED':
+            fail("Link ini video Reel. Instagram tidak memberi berkas video ke server ini "
+                 "(IP datacenter dibatasi), dan bot sengaja tidak mengirim gambar sampul "
+                 "sebagai pengganti video. Unduh link ini dari HP atau IP rumah. "
+                 "Mencoba ulang dari sini tidak akan menolong.")
         if ig_err == 'UNAVAILABLE':
             fail("Unduh Instagram gagal dari server ini: IG membatasi akses IP datacenter "
                  "(embed & oEmbed diblokir/rate-limit), jadi bot tidak bisa membedakan "
