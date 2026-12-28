@@ -52,9 +52,6 @@ function canWrite(dir) {
 }
 
 const HOME = path.resolve(resolveHome());
-// Basis direktori sementara. /tmp dipakai bila ada supaya path sama di
-// shell mana pun; TMPDIR yang berbeda antar proses tidak boleh menggeser path.
-const TMP_BASE = fs.existsSync('/tmp') ? '/tmp' : os.tmpdir();
 const DATA_DIR = path.resolve(envStr('WA_DATA_DIR', path.join(HOME, 'wa-data')));
 const HERMES_HOME = path.resolve(envStr('HERMES_HOME', path.join(HOME, '.hermes')));
 const CACHE_DIR = path.join(HERMES_HOME, 'cache');
@@ -72,8 +69,10 @@ const paths = {
     // Basis data pesan.
     DB_PATH: path.resolve(envStr('WA_DB_PATH', path.join(DATA_DIR, 'messages.db'))),
 
-    // Media sementara. /tmp boleh dibersihkan sistem.
-    MEDIA_TMP_DIR: path.resolve(envStr('WA_MEDIA_TMP', path.join(TMP_BASE, 'wa-media'))),
+    // Media sementara. Disimpan di DATA_DIR, bukan /tmp: pembersih sistem pernah
+    // menghapus /tmp/wa-media saat proses masih hidup sehingga semua simpan media
+    // gagal ENOENT dan arsip Drive berhenti tanpa suara.
+    MEDIA_TMP_DIR: path.resolve(envStr('WA_MEDIA_TMP', path.join(DATA_DIR, 'media-tmp'))),
     // Media persisten untuk vision dan salinan lokal.
     VISION_MEDIA_DIR: path.resolve(envStr('WA_VISION_DIR', path.join(DATA_DIR, 'media'))),
     // Berkas kerja pemecah video dan pengunduh.

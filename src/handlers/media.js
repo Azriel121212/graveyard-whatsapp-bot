@@ -84,7 +84,9 @@ function createMediaHandler(deps) {
       const localPath = path.join(MEDIA_TMP_DIR, fileName);
       if (isVO) logger.info({ msgId }, 'Menyimpan media view-once dengan tag [VIEW-ONCE]');
 
-      // Write to temp
+      // Tulis ke temp. Direktori bisa hilang karena pembersihan /tmp saat proses
+      // masih hidup; buat ulang supaya arsip media tidak gagal senyap.
+      fs.mkdirSync(MEDIA_TMP_DIR, { recursive: true });
       fs.writeFileSync(localPath, buffer);
       logger.info({ fileName, size: buffer.length }, 'Media downloaded to temp');
 
