@@ -1347,7 +1347,10 @@ function execHermesOnce(prompt, imagePath, session = HERMES_WA_SESSION_NAME) {
         const lockBusy = /open in another Hermes window|opened by cli|another Hermes/i.test(combined);
         const imageMissing = /Image file not found/i.test(combined);
         // Sesi lama dengan provider yang sudah berubah, atau resume + override.
-        const stalePolicy = /no longer serves the saved|Resume retains gateway session policy|couldn't start the model connection/i.test(combined);
+        // `launch_credentials_unavailable`: kunci sesi lama hanya hidup di memori
+        // gateway; setelah gateway membangun ulang otoritas, resume selalu gagal
+        // dengan banner "can't use the API key it was started with... Use /new".
+        const stalePolicy = /no longer serves the saved|Resume retains gateway session policy|couldn't start the model connection|launch_credentials_unavailable|can't use the API key it was started with|Use \/new to start a new chat/i.test(combined);
         logger.error({
           code: err.code,
           lockBusy,
@@ -1357,7 +1360,9 @@ function execHermesOnce(prompt, imagePath, session = HERMES_WA_SESSION_NAME) {
           stdout: out.slice(-400),
           stderr: String(stderr || '').slice(0, 400),
         }, 'Hermes agent run failed');
-        const salvaged = parsed.answer || extractHermesAnswer(out);
+        // Banner "can't use the API key..." keluar di stdout dan dulu dianggap
+        // jawaban sah, lalu diteruskan ke WhatsApp. Jangan salvage bila sesi basi.
+        const salvaged = stalePolicy ? null : (parsed.answer || extractHermesAnswer(out));
         if (salvaged) {
           logger.warn({ code: err.code, chars: salvaged.length }, 'Hermes exit non-zero tapi jawaban lengkap — dipakai');
           resolve({ answer: salvaged, sid: parsed.sid, lockBusy: false });
@@ -1483,6 +1488,23 @@ async function downloadQuotedMedia(msg, sock) {
   } catch (err) {
     logger.error({ err }, 'Failed to download quoted media');
     return null;
+  }
+}
+
+/** Stiker WebP -> PNG sekali-pakai supaya bisa dibaca vision. */
+async function downloadStickerAsPng(msg, sock) {
+  let src = null;
+  try {
+    src = await downloadMessageMedia(msg, sock);
+    if (!src) return null;
+    const out = `/tmp/wa-vision-${Date.now()}.png`;
+    await sharp(src, { animated: false }).png().toFile(out);
+    return out;
+  } catch (err) {
+    logger.warn({ err }, 'Konversi stiker ke PNG gagal');
+    return null;
+  } finally {
+    if (src) { try { require('fs').unlinkSync(src); } catch (_) {} }
   }
 }
 
@@ -4161,6 +4183,8 @@ async function handleMessage(sock, msg, type) {
   const _repliesToAgent = isQuotedFromAgent(msg, sock, chatId);
   const _hasText = !!(text && text.trim());
   const _hasDoc = !!msg.message?.documentMessage;
+  // Stiker: dulu tidak pernah memicu jawaban walau master men-tag bot.
+  const _hasSticker = !!(msg.message?.stickerMessage || getContextInfo(msg)?.quotedMessage?.stickerMessage);
   // Nama pengirim untuk label prompt (bukan selalu "Lukman").
   const _senderLabel = (msg.pushName || '').trim() || String(senderNumber || 'member');
   const _msgKeys = Object.keys(msg.message || {});
@@ -4183,7 +4207,7 @@ async function handleMessage(sock, msg, type) {
   logger.debug({ chatId, senderNumber, _msgKeys, _hasDirectImage, _hasCachedImage, _quotedIsImage, fromMe, viewOnce: !!msg._isViewOnce }, 'Ringkasan media pesan masuk');
   // Hanya master (pemilik) yang boleh memicu jawaban AI di grup. Member lain
   // tetap bisa memakai perintah publik (.menu/.dl/.s) yang diproses lebih awal.
-  const shouldReply = _isMaster && (_mentionsAgent || _repliesToAgent) && (_hasText || _hasImage || _hasDoc);
+  const shouldReply = _isMaster && (_mentionsAgent || _repliesToAgent) && (_hasText || _hasImage || _hasDoc || _hasSticker);
   logger.info({ chatId, senderNumber, _isMaster, _mentionsAgent, _repliesToAgent, _hasText, _hasImage, textLen: text?.length }, 'Group message access check');
   // Pertanyaan sama persis dalam 60 detik = kiriman ganda. Jawab sekali saja.
   if (shouldReply && !_hasImage && !_hasDoc && isDuplicateQuestion(chatId, text)) {
@@ -4255,6 +4279,10 @@ async function handleMessage(sock, msg, type) {
         }
       } else if (_hasDirectImage) {
         imagePath = await downloadMessageMedia(msg, sock);
+      } else if (_hasSticker) {
+        imagePath = await downloadStickerAsPng(msg, sock);
+        if (imagePath) visionNote = 'Pengirim mengirim STIKER WhatsApp. Gambar stiker itu sudah dilampirkan. Tanggapi isi stikernya, jangan bilang tidak bisa melihat.';
+        logger.info({ imagePath }, 'Stiker grup diubah ke PNG untuk vision');
       } else if (_quotedIsVideo) {
         const vdl = await downloadQuotedMedia(msg, sock);
         if (vdl) {
@@ -4351,7 +4379,7 @@ async function handleMessage(sock, msg, type) {
           } catch (err) { logger.warn({ err }, 'Media-verify grup failed, lanjut tanpa ground'); }
         }
         // Use Hermes CLI with --image for vision
-        const prompt = `[Pesan WhatsApp dari ${_senderLabel} di grup]\n${cleanText || 'Analisis media ini dan jelaskan.'}${visionNote ? `\n\n[VIDEO TERLAMPIR]\n${visionNote}` : ''}${quotedContext}\n\n[MEDIA TERLAMPIR]\nMedia sudah dilampirkan ke pesan ini (bisa gambar, atau grid frame dari video; kiriman pengirim atau yang dia reply dari member lain). Kamu BISA melihat dan menganalisis isinya. JANGAN bilang tidak bisa melihat gambar/video.${mediaCtx}${docContext}\n\n${langHint(cleanText || '') === 'en' ? '[BAHASA: pengirim menulis dalam bahasa Inggris. Jawab SELURUHNYA dalam bahasa Inggris.]\n\n' : ''}${factRule()}\n\n${WA_STYLE}\n\n[Konteks grup]\n${groupContext}`;
+        const prompt = `[Pesan WhatsApp dari ${_senderLabel} di grup]\n${cleanText || (visionNote && /STIKER/i.test(visionNote) ? 'Pengirim mengirim stiker ini. Tanggapi stikernya.' : 'Analisis media ini dan jelaskan.')}${visionNote ? `\n\n[VIDEO TERLAMPIR]\n${visionNote}` : ''}${quotedContext}\n\n[MEDIA TERLAMPIR]\nMedia sudah dilampirkan ke pesan ini (bisa gambar, atau grid frame dari video; kiriman pengirim atau yang dia reply dari member lain). Kamu BISA melihat dan menganalisis isinya. JANGAN bilang tidak bisa melihat gambar/video.${mediaCtx}${docContext}\n\n${langHint(cleanText || '') === 'en' ? '[BAHASA: pengirim menulis dalam bahasa Inggris. Jawab SELURUHNYA dalam bahasa Inggris.]\n\n' : ''}${factRule()}\n\n${WA_STYLE}\n\n[Konteks grup]\n${groupContext}`;
         aiReply = await runHermesAgent(prompt, imagePath, sess.session);
         // Cleanup file temp sekali-pakai (bukan file cache persisten)
         if (/^\/tmp\/wa-(media|vision)-/.test(imagePath)) {
