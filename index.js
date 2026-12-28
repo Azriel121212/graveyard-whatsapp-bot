@@ -3118,8 +3118,8 @@ async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, q
 // bot, byte apa adanya (EXIF asli, audio asli). Tujuan: memisahkan dua sebab.
 // Kalau stiker ini berbunyi, format buatan bot yang salah. Kalau tidak, fitur
 // stiker bersuara belum aktif untuk akun, dan perubahan bot tidak menolong.
-const SOUND_REF_DIR = '/home/agentuser/wa-data/sound-ref';
 async function sendReferenceSoundSticker({ sock, msg, chatId, senderJid, logger }) {
+  const SOUND_REF_DIR = path.join(paths.DATA_DIR, 'sound-ref');
   const webp = fs.readFileSync(path.join(SOUND_REF_DIR, 'sticker.webp'));
   const ogg = fs.readFileSync(path.join(SOUND_REF_DIR, 'audio.ogg'));
   await sendSoundSticker({
