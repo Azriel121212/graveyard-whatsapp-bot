@@ -3361,13 +3361,11 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
         srcRatio = ratio;
         if (ratio >= 0.97 && ratio <= 1.03) {
           smartNote = 'sumber sudah 1:1, smart crop identik';
-        } else if (ratio < 0.75 || ratio > 1.33) {
-          // Terlalu memanjang (tangkapan layar 9:16, panorama): cover memotong lebih
-          // dari 25% sisi panjang, jadi versi smart crop tidak dibuat.
-          smartNote = `rasio ${ratio.toFixed(2)} di luar 0,75-1,33, smart crop dilewati`;
         } else {
-          // Smart crop = isi penuhi kanvas, fokus ikut area paling ramai.
-          smartResult = await imageToStickerScaled(buffer, { scaleType: 'cover', focus: null });
+          // Kanvas mengikuti bentuk sumber: 1:1, 3:4, atau 4:3. Rasio sumber
+          // dijepit ke 0,75-1,33, jadi pemotongan maksimal 25% walau sumber 9:16.
+          const canvas = ratio < 0.97 ? { width: 384, height: 512 } : { width: 512, height: 384 };
+          smartResult = await imageToStickerScaled(buffer, { scaleType: 'cover', focus: null, canvas });
         }
       } catch (err) {
         smartNote = `smart crop gagal: ${err.message}`;

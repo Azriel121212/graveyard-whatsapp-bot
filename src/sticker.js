@@ -411,7 +411,7 @@ async function videoToSticker(input, { fit = 'crop' } = {}) {
   * `focus` = {x,y} dalam 0..1. `null` berarti pakai sharp.strategy.attention
   * (pilih sendiri area paling ramai). Diberi angka = crop tepat di situ.
   */
- async function imageToStickerScaled(input, { scaleType = 'contain', focus = null } = {}) {
+ async function imageToStickerScaled(input, { scaleType = 'contain', focus = null, canvas = null } = {}) {
    ensureInput(input);
    if (scaleType !== 'contain' && scaleType !== 'cover') {
      throw new StickerError(`scaleType tidak dikenal: ${scaleType}`);
@@ -430,20 +430,25 @@ async function videoToSticker(input, { fit = 'crop' } = {}) {
      }
      : { fit: 'cover', position: sharp.strategy.attention };
 
+   // Kanvas boleh tidak persegi. Batas WhatsApp adalah sisi terpanjang 512, bukan
+   // kewajiban persegi. Kanvas 3:4 atau 4:3 memotong jauh lebih sedikit.
+   const cw = canvas && canvas.width > 0 ? Math.min(SIZE, Math.round(canvas.width)) : SIZE;
+   const ch = canvas && canvas.height > 0 ? Math.min(SIZE, Math.round(canvas.height)) : SIZE;
+
    let lastBytes = 0;
    for (const quality of STATIC_QUALITIES) {
      let buffer;
      try {
        buffer = await sharp(input, { animated: false })
          .rotate()
-         .resize(SIZE, SIZE, scaleType === 'cover' ? coverOptions : containOptions)
+         .resize(cw, ch, scaleType === 'cover' ? coverOptions : containOptions)
          .webp({ quality, alphaQuality: 90, effort: 5 })
          .toBuffer();
      } catch (_) {
        // Titik fokus bisa gagal pada gambar sangat kecil: ulangi mode tengah.
        buffer = await sharp(input, { animated: false })
          .rotate()
-         .resize(SIZE, SIZE, scaleType === 'cover'
+         .resize(cw, ch, scaleType === 'cover'
            ? { fit: 'cover', position: 'centre' }
            : containOptions)
          .webp({ quality, alphaQuality: 90, effort: 5 })
