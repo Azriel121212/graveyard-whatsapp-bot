@@ -3081,8 +3081,8 @@ async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, q
       {
         'sticker-pack-id': 'graveyard-whatsapp-bot',
         'sticker-pack-name': 'Graveyard BOT',
-        // Nama pribadi tidak dipakai. Penerbit stiker memakai nama bot.
-        'sticker-pack-publisher': 'GYP Bot',
+        // Satu nama saja: paket "Graveyard BOT" (teks tebal), penerbit kosong.
+        'sticker-pack-publisher': '',
         emojis: ['🔊'],
         'sound-sha256': soundSha256,
       },
@@ -3361,6 +3361,10 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
         srcRatio = ratio;
         if (ratio >= 0.97 && ratio <= 1.03) {
           smartNote = 'sumber sudah 1:1, smart crop identik';
+        } else if (ratio < 0.75 || ratio > 1.33) {
+          // Terlalu memanjang (tangkapan layar 9:16, panorama): cover memotong lebih
+          // dari 25% sisi panjang, jadi versi smart crop tidak dibuat.
+          smartNote = `rasio ${ratio.toFixed(2)} di luar 0,75-1,33, smart crop dilewati`;
         } else {
           // Smart crop = isi penuhi kanvas, fokus ikut area paling ramai.
           smartResult = await imageToStickerScaled(buffer, { scaleType: 'cover', focus: null });
@@ -3370,19 +3374,6 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
         logger.warn({ err: err.message, chatId }, 'Smart crop gagal, versi wajib tetap dikirim');
       }
 
-  // Pilih SATU versi yang dikirim, menurut bentuk sumber:
-  //  - sumber dekat persegi (0,75-1,33): cover (smart crop) memenuhi kanvas, potongannya wajar
-  //  - sumber sangat memanjang (<0,75 atau >1,33): contain, supaya teks atau objek di tepi
-  //    tidak hilang. Tangkapan layar percakapan adalah kasus paling sering.
-  if (smartResult) {
-    const pakaiCover = srcRatio >= 0.75 && srcRatio <= 1.33;
-    if (pakaiCover) {
-      const t = result; result = smartResult; smartResult = t;
-      smartNote = `${smartNote} cover dipakai (rasio ${srcRatio.toFixed(2)})`.trim();
-    } else {
-      smartNote = `${smartNote} contain dipakai (rasio ${srcRatio.toFixed(2)})`.trim();
-    }
-  }
     } else {
       result = await makeSticker({
         buffer, mediaType: source.type, mime: (source.node && source.node.mimetype) || '', fit: stickerFit,
@@ -3401,7 +3392,7 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
   const PACK_META = {
     'sticker-pack-id': 'graveyard-whatsapp-bot',
     'sticker-pack-name': 'Graveyard BOT',
-    'sticker-pack-publisher': 'GYP Bot',
+    'sticker-pack-publisher': '',
     emojis: ['🙂'],
   };
   const withPackMeta = (r) => {
@@ -3490,20 +3481,21 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
       sent = await notifyDm(plainPayload);
     }
 
-    // Satu permintaan = satu stiker. Versi smart crop dulu SELALU dikirim sebagai
-    // pesan kedua, jadi satu gambar menghasilkan dua stiker hampir sama dan
-    // dilaporkan pengguna sebagai duplikat. Sekarang versi smart hanya dipakai
-    // sebagai cadangan bila versi wajib gagal terkirim.
-    let smartSent = false;
-    if (!sent && smartResult) {
-      smartSent = await notifyDm(stickerPayload(withPackMeta(smartResult)), { quote: false });
-      sent = smartSent;
-      if (!smartSent) smartNote = 'versi smart crop gagal terkirim';
-    }
-
+    // Dua versi dikirim berurutan dan diberi label: asli dulu (contain), lalu
+    // smart crop. Hanya untuk sumber dekat persegi; sumber memanjang tidak
+    // mendapat versi kedua karena potongannya terlalu besar.
     if (!sent) {
       await react('❌');
       return true;
+    }
+
+    // Versi asli dikirim lebih dulu, lalu versi smart crop dengan label teks.
+    // Label ini yang membedakan dua kiriman, bukan isi stikernya.
+    let smartSent = false;
+    if (smartResult) {
+      await notifyDm({ text: 'Ini versi smart crop.' }, { quote: false });
+      smartSent = await notifyDm(stickerPayload(withPackMeta(smartResult)), { quote: false });
+      if (!smartSent) smartNote = 'versi smart crop gagal terkirim';
     }
     await react('📩');
     logger.info(
