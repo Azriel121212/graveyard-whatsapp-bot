@@ -3337,6 +3337,7 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
   let result;
   let smartResult = null;
   let smartNote = '';
+  let srcRatio = 1;
   const srcIsImage = source.type === 'imageMessage';
   const srcIsSticker = source.type === 'stickerMessage';
   try {
@@ -3357,6 +3358,7 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
         const w = Number(meta.width || 0);
         const h = Number(meta.height || 0);
         const ratio = w && h ? w / h : 1;
+        srcRatio = ratio;
         if (ratio >= 0.97 && ratio <= 1.03) {
           smartNote = 'sumber sudah 1:1, smart crop identik';
         } else {
@@ -3367,6 +3369,20 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
         smartNote = `smart crop gagal: ${err.message}`;
         logger.warn({ err: err.message, chatId }, 'Smart crop gagal, versi wajib tetap dikirim');
       }
+
+  // Pilih SATU versi yang dikirim, menurut bentuk sumber:
+  //  - sumber dekat persegi (0,75-1,33): cover (smart crop) memenuhi kanvas, potongannya wajar
+  //  - sumber sangat memanjang (<0,75 atau >1,33): contain, supaya teks atau objek di tepi
+  //    tidak hilang. Tangkapan layar percakapan adalah kasus paling sering.
+  if (smartResult) {
+    const pakaiCover = srcRatio >= 0.75 && srcRatio <= 1.33;
+    if (pakaiCover) {
+      const t = result; result = smartResult; smartResult = t;
+      smartNote = `${smartNote} cover dipakai (rasio ${srcRatio.toFixed(2)})`.trim();
+    } else {
+      smartNote = `${smartNote} contain dipakai (rasio ${srcRatio.toFixed(2)})`.trim();
+    }
+  }
     } else {
       result = await makeSticker({
         buffer, mediaType: source.type, mime: (source.node && source.node.mimetype) || '', fit: stickerFit,
@@ -3379,7 +3395,26 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
   // Pembuatan versi kedua membawa tag berbeda, jadi jejak dedupe diperbarui
   // di sini supaya salinan kiriman tetap ditolak.
   if (_fpBase) rememberStickerFingerprint(_fpBase);
-  const plainPayload = stickerPayload(result);
+  // Stiker TANPA suara tidak membawa EXIF, jadi WhatsApp tidak menampilkan nama
+  // paket sama sekali (dilaporkan 29 Des: pratinjau kosong tanpa nama). Sisipkan
+  // metadata paket saja. `sound-sha256` tetap hanya di jalur stiker bersuara.
+  const PACK_META = {
+    'sticker-pack-id': 'graveyard-whatsapp-bot',
+    'sticker-pack-name': 'Graveyard BOT',
+    'sticker-pack-publisher': 'GYP Bot',
+    emojis: ['🙂'],
+  };
+  const withPackMeta = (r) => {
+    try {
+      return { ...r, buffer: injectWhatsAppExif(r.buffer, PACK_META) };
+    } catch (err) {
+      logger.warn({ err: err.message }, 'EXIF paket gagal disisipkan, stiker dikirim tanpa nama');
+      return r;
+    }
+  };
+  // Sumber berupa stiker diteruskan apa adanya: menempelkan nama paket kita pada
+  // stiker orang lain bukan perbaikan.
+  const plainPayload = stickerPayload(srcIsSticker ? result : withPackMeta(result));
 
     // Sumber suara: audio yang menempel di pesan yang sama, atau potongan
     // audio dari video sumber itu sendiri.
@@ -3461,7 +3496,7 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
     // sebagai cadangan bila versi wajib gagal terkirim.
     let smartSent = false;
     if (!sent && smartResult) {
-      smartSent = await notifyDm(stickerPayload(smartResult), { quote: false });
+      smartSent = await notifyDm(stickerPayload(withPackMeta(smartResult)), { quote: false });
       sent = smartSent;
       if (!smartSent) smartNote = 'versi smart crop gagal terkirim';
     }
