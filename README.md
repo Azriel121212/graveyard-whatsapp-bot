@@ -252,7 +252,7 @@ Measured on the reference VPS: Intel-class 2 vCPU, 4 GB RAM, Node 22.
 | --- | --- | --- |
 | Reply handling, end to end | 1 to 3 ms at p50 | `rss_mb` and `lag_ms` lines in the log, per minute |
 | Event loop lag | 10 ms at p50, 11 ms at p95, 75 ms at worst | Same log line |
-| Photo to sticker | 183 ms median over 10 photos | `imageToSticker` in a loop |
+| Photo to sticker | 41 ms median, 63 ms worst, over 10 photos | `imageToSticker` in a loop, idle machine |
 | 10-second 720p video to sticker | about 5 s | `videoToSticker`, worst-case test pattern |
 | Short easy video to sticker | about 9 s at 15 fps, quality 70 | `videoToSticker`, smooth gradient clip |
 | Message read from SQLite | 0.057 ms per query | 2,000 reads of the last 30 messages |
