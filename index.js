@@ -3081,7 +3081,9 @@ async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, q
       {
         'sticker-pack-id': 'graveyard-whatsapp-bot',
         'sticker-pack-name': 'Graveyard BOT',
-        'sticker-pack-publisher': 'Lukman Nur Hakim',
+        // Nama pribadi tidak dipakai sebagai penerbit stiker. Kosong = WhatsApp
+        // hanya menampilkan nama paket. Lihat docs privasi di README.
+        'sticker-pack-publisher': '',
         emojis: ['🔊'],
         'sound-sha256': soundSha256,
       },
