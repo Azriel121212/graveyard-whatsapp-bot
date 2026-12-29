@@ -3352,19 +3352,33 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
       smartNote = 'video hanya satu versi';
     } else if (!singleVersion && source.type !== 'videoMessage') {
       // Gambar: versi wajib = seluruh isi muat (tidak ada yang hilang).
-      result = await imageToStickerScaled(buffer, { scaleType: 'contain' });
+      {
+        // Kanvas versi asli mengikuti rasio sumber persis, supaya tidak ada bilah
+        // kosong di kiri-kanan atau atas-bawah. Sisi panjang dijepit 512.
+        const m0 = await sharp(buffer).metadata();
+        const w0 = Number(m0.width || 0), h0 = Number(m0.height || 0);
+        const r0 = w0 && h0 ? w0 / h0 : 1;
+        const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+        const c0 = r0 >= 1 ? { width: 512, height: even(512 / r0) } : { width: even(512 * r0), height: 512 };
+        result = await imageToStickerScaled(buffer, { scaleType: 'contain', canvas: c0 });
+      }
       try {
         const meta = await sharp(buffer).metadata();
         const w = Number(meta.width || 0);
         const h = Number(meta.height || 0);
         const ratio = w && h ? w / h : 1;
         srcRatio = ratio;
+        // Kanvas smart crop mengikuti bentuk sumber: 1:1, 3:4, atau 4:3. Rasio
+        // sumber dijepit ke 0,75-1,33, jadi pemotongan maksimal 25% walau sumber
+        // 9:16. Bila rasio sumber sudah sama dengan kanvas, versi kedua identik
+        // dengan versi asli: jangan dikirim, itu duplikat.
+        const canvas = ratio < 0.97 ? { width: 384, height: 512 } : { width: 512, height: 384 };
+        const cRatio = canvas.width / canvas.height;
         if (ratio >= 0.97 && ratio <= 1.03) {
           smartNote = 'sumber sudah 1:1, smart crop identik';
+        } else if (Math.abs(ratio / cRatio - 1) < 0.05) {
+          smartNote = `rasio ${ratio.toFixed(2)} sudah cocok kanvas ${cRatio.toFixed(2)}, smart crop identik`;
         } else {
-          // Kanvas mengikuti bentuk sumber: 1:1, 3:4, atau 4:3. Rasio sumber
-          // dijepit ke 0,75-1,33, jadi pemotongan maksimal 25% walau sumber 9:16.
-          const canvas = ratio < 0.97 ? { width: 384, height: 512 } : { width: 512, height: 384 };
           smartResult = await imageToStickerScaled(buffer, { scaleType: 'cover', focus: null, canvas });
         }
       } catch (err) {
