@@ -15,6 +15,11 @@ const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('synchronous = NORMAL');
 db.pragma('cache_size = -8000'); // 8MB cache di RAM, kurangi read I/O
+// Peta berkas DB ke memori (halaman dibaca tanpa salin). Tidak menambah RSS
+// sampai halaman benar-benar disentuh, dan memangkas syscall baca.
+db.pragma('mmap_size = 67108864'); // 64 MB
+// Tabel sementara di RAM: query pencarian memakai temp b-tree.
+db.pragma('temp_store = MEMORY');
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS messages (
@@ -55,6 +60,10 @@ db.exec(`
     updated_at TEXT
   )
 `);
+
+// Perbarui statistik planner sekali saat buka. Murah pada DB kecil, dan
+// mencegah query memilih indeks yang salah setelah tabel berubah banyak.
+try { db.pragma('optimize'); } catch (_) { /* bukan kondisi fatal */ }
 
 const stmt = {
     upsertKickoffTicker: db.prepare('INSERT OR REPLACE INTO kickoff_tickers (msg_id, chat_id, text, kickoff_utc, created_at) VALUES (?, ?, ?, ?, ?)'),

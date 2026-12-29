@@ -2,6 +2,37 @@
 
 Format follows Keep a Changelog. Versions follow Semantic Versioning.
 
+## [1.4.0] - 2026-12-29
+
+### Added
+- `ecosystem.config.js` for pm2: `max_memory_restart` 400 MB, restart delay,
+  kill timeout. The bot runs at 130 to 180 MB; the cap turns a leak into a
+  controlled restart instead of an OOM kill in the middle of a SQLite write.
+- `WA_TEST_TIMEOUT_MS` to raise the per-file test timeout on slow machines.
+- Hourly re-check of the working directories. A `/tmp` cleaner can remove
+  them while the process is alive.
+
+### Changed
+- Video stickers: two 2-second samples now estimate the full size, so the
+  first full encode already lands near a combination that fits. The old
+  ladder stays as a fallback. A 10-second 720p clip drops from 29-33 s to
+  about 5 s. Short clips (3 seconds or less) skip the samples.
+- Video scaling uses bicubic instead of lanczos. On a 512 px sticker the
+  output size is unchanged (1,376,740 B against 1,376,386 B) and each encode
+  is about a third faster.
+- `sharp` cache is limited to 16 MB, files 0, concurrency 1. Peak RSS falls
+  from 102 MB to 93 MB over 12 conversions. The default cache was 50 MB and
+  the bot rarely decodes the same image twice.
+- SQLite uses `mmap_size` 64 MB, `temp_store = MEMORY`, and runs
+  `PRAGMA optimize` when the database opens.
+
+### Fixed
+- `tests/run.js` killed `test-duration.cjs` at 150 s while the full suite was
+  running on a busy machine. The file needs about 115 s alone. Limit is now
+  300 s, and a timeout is reported as a timeout instead of an empty error.
+- `node tests/run.js <pattern>` matched prefixes only, so `duration` found no
+  file. It now matches any part of the name.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

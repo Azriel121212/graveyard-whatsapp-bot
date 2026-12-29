@@ -44,6 +44,7 @@ The 2025 bot is kept as the tag `arsip-bot-2025`. It is not a branch, and it is 
 - [Configuration](#configuration)
 - [Data layout](#data-layout)
 - [Tests](#tests)
+- [Performance](#performance)
 - [Security](#security)
 - [Project layout](#project-layout)
 - [Versioning](#versioning)
@@ -190,7 +191,7 @@ python3 -m venv ~/web-tools-venv
 
 **Requirements:** Node 22 (Baileys needs a modern Node; the installer accepts 20), an active WhatsApp account for the bot number, `ffmpeg` and `ffprobe` for video, Python 3.12 with `yt-dlp` and `ddgs`, and `pdftotext` from `poppler-utils` for PDFs.
 
-**Process supervision:** `pm2 start index.js --name wa-bridge && pm2 save && pm2 startup`.
+**Process supervision:** `pm2 start ecosystem.config.js && pm2 save && pm2 startup`. The config sets a 400 MB memory ceiling and a restart delay. Without a config file, use `pm2 start index.js --name wa-bridge`.
 
 ## First run
 
@@ -241,6 +242,26 @@ Current result on this machine: 25 files, all passing. The pure subset runs with
 
 CI runs on every push to `main` through [`.github/workflows/check.yml`](.github/workflows/check.yml), in three jobs: syntax, lint, and pure tests; media tests with ffmpeg; and the x86_64 Docker image with a self-test and pure tests inside the container. Two checks are required by branch protection: `sintaks, lint, uji murni` and `uji media (ffmpeg)`.
 
+Each test file has a 300-second limit. Raise it with `WA_TEST_TIMEOUT_MS` on a slower machine. `test-duration.cjs` alone takes about 115 seconds on 2 vCPU because it encodes six videos.
+
+## Performance
+
+Measured on the reference VPS: Intel-class 2 vCPU, 4 GB RAM, Node 22.
+
+| Path | Figure | How it was measured |
+| --- | --- | --- |
+| Reply handling, end to end | 1 to 3 ms at p50 | `rss_mb` and `lag_ms` lines in the log, per minute |
+| Event loop lag | 10 ms at p50, 11 ms at p95, 75 ms at worst | Same log line |
+| Photo to sticker | 183 ms median over 10 photos | `imageToSticker` in a loop |
+| 10-second 720p video to sticker | about 5 s | `videoToSticker`, worst-case test pattern |
+| Short easy video to sticker | about 9 s at 15 fps, quality 70 | `videoToSticker`, smooth gradient clip |
+| Message read from SQLite | 0.057 ms per query | 2,000 reads of the last 30 messages |
+| Resident memory, idle | 130 to 140 MB | pm2 monitor and the per-minute log line |
+
+The video path was 29 to 33 seconds before two samples estimated the size of the full clip. The estimate costs two 2-second encodes and replaces a ladder of full-length re-encodes. Sources only fall back to the old ladder when the estimate is wrong.
+
+The bot reports these figures itself. `WA_METRICS=off` removes the timer, `WA_METRICS_WINDOW` changes the sample window. Nothing runs when no message arrives.
+
 ## Security
 
 `auth-state/` is the key to this number. Anyone holding it can open the session without a pairing code. `.env` holds tokens. Neither may enter the repository, be pasted into a chat, or be copied to a machine you do not control.
@@ -253,6 +274,7 @@ Report a problem privately: [SECURITY.md](SECURITY.md).
 
 ```
 index.js                 entry point; pm2 and systemd point here
+ecosystem.config.js      pm2 settings, including the memory ceiling
 src/config.js            environment values
 src/paths.js             the only place paths are decided
 src/logger.js            pino

@@ -1198,6 +1198,16 @@ function startRetentionJobs() {
   };
   runOnce();
   setInterval(runOnce, 60 * 60 * 1000).unref();
+  // Pembersih /tmp bisa menghapus direktori kerja saat proses masih hidup.
+  // Periksa ulang tiap jam supaya tulisan berikutnya tidak gagal ENOENT.
+  const jagaDirektori = () => {
+    try {
+      paths.ensureDirectories();
+    } catch (err) {
+      logger.warn({ err: err.message }, 'Direktori kerja tidak bisa dipulihkan');
+    }
+  };
+  setInterval(jagaDirektori, 60 * 60 * 1000).unref();
   logger.info('Retention jobs started (media 24h, messages 90d)');
 }
 

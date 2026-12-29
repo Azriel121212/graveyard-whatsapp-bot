@@ -19,6 +19,14 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const sharp = require('sharp');
 
+// Batasi cache libvips. Bawaannya 50 MB per proses, dan bot ini hampir tidak
+// pernah memakai ulang hasil decode yang sama, jadi cache itu hanya menaikkan
+// RSS tanpa mempercepat kerja.
+sharp.cache({ memory: 16, files: 0, items: 8 });
+// Mesin 2 vCPU: satu thread libvips per operasi. Sisanya untuk socket
+// WhatsApp dan ffmpeg yang berjalan berdampingan.
+sharp.concurrency(1);
+
 const run = promisify(execFile);
 
 const SIZE = 512;
@@ -323,31 +331,94 @@ async function videoToSticker(input, { fit = 'crop' } = {}) {
     if (seconds < MIN_SOURCE_SECONDS) seconds = MIN_SOURCE_SECONDS;
 
     const cropChain = [
-      `scale=${SIZE}:${SIZE}:force_original_aspect_ratio=increase:flags=lanczos`,
+      `scale=${SIZE}:${SIZE}:force_original_aspect_ratio=increase:flags=bicubic`,
       `crop=${SIZE}:${SIZE}:${cropX}:${cropY}`,
     ];
     const padChain = [
-      `scale=${SIZE}:${SIZE}:force_original_aspect_ratio=decrease:flags=lanczos`,
+      `scale=${SIZE}:${SIZE}:force_original_aspect_ratio=decrease:flags=bicubic`,
       `pad=${SIZE}:${SIZE}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
     ];
     const base = [...(fit === 'crop' ? cropChain : padChain), 'format=rgba'].join(',');
 
+    // Satu kali encode. Berkas lama dihapus dulu supaya kegagalan ffmpeg tidak
+    // terbaca sebagai hasil percobaan sebelumnya.
+    const encode = async (fps, quality, out, dur = seconds) => {
+      try { fs.unlinkSync(out); } catch (_) { /* belum ada */ }
+      await run('ffmpeg', [
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-t', String(dur),
+        '-i', inPath,
+        '-an',
+        '-vf', `fps=${fps},${base}`,
+        '-c:v', 'libwebp_anim',
+        '-quality', String(quality),
+        '-loop', '0',
+        out,
+      ], { timeout: 150000, maxBuffer: 4 * 1024 * 1024 });
+      if (!fs.existsSync(out)) return null;
+      return fs.readFileSync(out);
+    };
+
+    // Daftar percobaan. Ladder lama meng-encode ulang seluruh klip untuk setiap
+    // kombinasi, sehingga klip 10 detik yang berat butuh 30 detik lebih.
+    // Dua cuplikan 2 detik (kualitas tertinggi dan terendah) memberi laju byte
+    // per detik untuk isi klip ini. Dari situ ukuran penuh diperkirakan, dan
+    // percobaan pertama sudah mendekati kombinasi yang muat. Ladder lama tetap
+    // dipakai sebagai jaring pengaman bila perkiraan melenceng.
+    const CAL_SECONDS = Math.min(2, seconds);
+    const CAL_FPS = 15;
+    const FPS_PILIHAN = [15, 12, 10, 8, 6, 5, 4, 3];
+    const QUAL_PILIHAN = [70, 55, 40, 25];
+
+    const kandidat = [];
+    const calPathHi = path.join(dir, 'cal-hi.webp');
+    const calPathLo = path.join(dir, 'cal-lo.webp');
+    let calHi = null;
+    let calLo = null;
+    try {
+      if (seconds > 3) {
+        calHi = await encode(CAL_FPS, 70, calPathHi, CAL_SECONDS);
+        calLo = await encode(CAL_FPS, 25, calPathLo, CAL_SECONDS);
+      }
+    } catch (err) {
+      if (process.env.STICKER_DEBUG) console.error('CAL_FAIL:', String(err.stderr || err.message).slice(0, 300));
+    }
+    if (calHi && calLo && calHi.length > 0 && calLo.length > 0) {
+      // Laju byte per detik pada fps kalibrasi. Ukuran WebP kira-kira linear
+      // pada fps, dan linear pada kualitas di antara dua titik ukur ini.
+      const rateHi = calHi.length / CAL_SECONDS;
+      const rateLo = calLo.length / CAL_SECONDS;
+      const rateAt = (q) => rateLo + (rateHi - rateLo) * ((q - 25) / 45);
+      const perkiraan = (fps, q) => rateAt(q) * (fps / CAL_FPS) * seconds;
+      // Cuplikan awal cenderung lebih padat daripada rata-rata klip, jadi
+      // anggaran dipasang dekat batas. Bila perkiraan meleset, daftar kandidat
+      // di bawah tetap menuruni ladder lama sampai ada yang muat.
+      const anggaran = MAX_ANIM * 0.95;
+      const fpsMuats = FPS_PILIHAN.find((fps) => perkiraan(fps, 25) <= anggaran);
+      if (process.env.STICKER_DEBUG) {
+        console.error(`CAL lo=${Math.round(rateLo / 1024)} KB/dtk hi=${Math.round(rateHi / 1024)} KB/dtk fps=${fpsMuats || '-'}`);
+      }
+      if (fpsMuats) {
+        const qPilih = QUAL_PILIHAN.find((q) => perkiraan(fpsMuats, q) <= anggaran) || 25;
+        kandidat.push({ fps: fpsMuats, quality: qPilih });
+        for (const q of QUAL_PILIHAN) {
+          if (q < qPilih) kandidat.push({ fps: fpsMuats, quality: q });
+        }
+        for (const a of COMPRESS_LADDER) {
+          if (a.fps < fpsMuats) kandidat.push(a);
+        }
+      }
+      try { fs.unlinkSync(calPathHi); } catch (_) { /* biarkan */ }
+      try { fs.unlinkSync(calPathLo); } catch (_) { /* biarkan */ }
+    }
+    if (kandidat.length === 0) kandidat.push(...COMPRESS_LADDER);
+
     let bestBuffer = null;
     let bestMeta = null;
-    for (const attempt of COMPRESS_LADDER) {
-      const filter = `fps=${attempt.fps},${base}`;
+    for (const attempt of kandidat) {
+      let buf;
       try {
-        await run('ffmpeg', [
-          '-y', '-hide_banner', '-loglevel', 'error',
-          '-t', String(seconds),
-          '-i', inPath,
-          '-an',
-          '-vf', filter,
-          '-c:v', 'libwebp_anim',
-          '-quality', String(attempt.quality),
-          '-loop', '0',
-          outPath,
-        ], { timeout: 150000, maxBuffer: 4 * 1024 * 1024 });
+        buf = await encode(attempt.fps, attempt.quality, outPath);
       } catch (err) {
         if (process.env.STICKER_DEBUG) console.error('FFMPEG_FAIL:', String(err.stderr || err.message).slice(0, 500));
         // GIF 1 frame tidak bisa jadi WebP animasi ("WebPAnimEncoderAssemble()
@@ -357,10 +428,8 @@ async function videoToSticker(input, { fit = 'crop' } = {}) {
         }
         throw new StickerError('video tidak bisa diproses (format mungkin tidak didukung)');
       }
-      if (!fs.existsSync(outPath)) continue;
-      const buf = fs.readFileSync(outPath);
-      // Status animasi diperiksa PER percobaan. Dulu diperiksa sekali di akhir
-      // dari berkas terakhir di disk, yang bisa berbeda dari `bestBuffer`.
+      if (!buf) continue;
+      // Status animasi diperiksa PER percobaan, dari berkas yang baru ditulis.
       const animated = await isAnimatedWebp(outPath);
       if (buf.length > MAX_ANIM) {
         // Simpan kandidat terkecil sebagai jaring pengaman terakhir.
