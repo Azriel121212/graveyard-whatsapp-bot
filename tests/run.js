@@ -34,7 +34,7 @@ const PURE = new Set([
 ]);
 
 const files = fs.readdirSync(DIR)
-    .filter(f => f.startsWith(pola) && /\.(cjs|js)$/.test(f) && f !== 'run.js')
+    .filter(f => f.includes(pola) && /\.(cjs|js)$/.test(f) && f !== 'run.js')
     .filter(f => (onlyPure ? PURE.has(f) : true))
     .sort();
 
@@ -46,10 +46,14 @@ if (files.length === 0) {
 let lulus = 0, gagal = 0;
 const gagalList = [];
 
+// test-duration.cjs encodes six videos and takes about 115 detik on 2 vCPU.
+// Batas 150 detik pernah memotong uji itu saat mesin sibuk, jadi batas dinaikkan.
+const BATAS_MS = Number(process.env.WA_TEST_TIMEOUT_MS || 300000);
+
 for (const f of files) {
     const mulai = Date.now();
     const r = spawnSync(process.execPath, [path.join(DIR, f)], {
-        timeout: 150000,
+        timeout: BATAS_MS,
         encoding: 'utf8',
         env: { ...process.env, WA_TEST: '1' },
     });
@@ -58,6 +62,9 @@ for (const f of files) {
     if (ok) lulus++; else { gagal++; gagalList.push(f); }
     console.log(`${(ok ? 'lulus' : 'GAGAL').padEnd(6)} ${f} (${ms} ms)`);
     if (!ok) {
+        if (r.error && r.error.code === 'ETIMEDOUT') {
+            console.log(`       batas waktu ${BATAS_MS} ms terlampaui`);
+        }
         const out = (r.stderr || r.stdout || '').trim().split('\n').slice(-3).join('\n');
         if (out) console.log(out.replace(/^/gm, '       '));
     }
