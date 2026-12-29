@@ -3227,11 +3227,11 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
   // pengirim tahu stiker mana yang menjawab permintaan mana. Kutipan lintas chat
   // (grup -> DM) tidak selalu dirender WhatsApp, jadi bila pengiriman dengan
   // kutipan ditolak, ulangi tanpa kutipan agar stiker tidak hilang.
-  const notifyDm = async (payload, { quote = true } = {}) => {
+  // Mengembalikan pesan yang terkirim (butuh key untuk dikutip), atau null.
+const notifyDm = async (payload, { quote = true, quotedTo = msg } = {}) => {
     if (quote) {
       try {
-        await sock.sendMessage(dmJid, payload, { quoted: msg });
-        return true;
+        return await sock.sendMessage(dmJid, payload, { quoted: quotedTo });
       } catch (err) {
         logger.warn({ err: err.message, dmJid }, 'Kirim DM dengan kutipan gagal, ulangi tanpa kutipan');
       }
@@ -3243,22 +3243,24 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
       await sleepMs(waitMs);
       // Pakai socket aktif terbaru: socket lama bisa mati saat kita menunggu.
       const liveSock = globalSock || sock;
+      if (quote) {
+        try {
+          const q = await liveSock.sendMessage(dmJid, payload, { quoted: quotedTo });
+          logger.info({ dmJid }, 'DM terkirim setelah ulang');
+          return q;
+        } catch (_) { /* coba tanpa kutipan */ }
+      }
       try {
-        await liveSock.sendMessage(dmJid, payload, { quoted: msg });
-        logger.info({ dmJid }, 'DM stiker terkirim setelah ulang');
-        return true;
-      } catch (_) { /* coba tanpa kutipan */ }
-      try {
-        await liveSock.sendMessage(dmJid, payload);
-        logger.info({ dmJid }, 'DM stiker terkirim setelah ulang (tanpa kutipan)');
-        return true;
+        const res = await liveSock.sendMessage(dmJid, payload);
+        logger.info({ dmJid }, 'DM terkirim setelah ulang (tanpa kutipan)');
+        return res;
       } catch (_) { /* lanjut tunggu berikutnya */ }
     }
     logger.error(
       { dmJid, command: msg.key?.id },
       'STIKER_DM_HILANG: DM sudah 4 percobaan, tetap gagal. Periksa apakah socket putus saat itu.'
     );
-    return false;
+    return null;
   };
 
   // Cari media: lampiran langsung dulu, lalu media yang dikutip.
@@ -3487,27 +3489,30 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
       } catch (err) {
         logger.warn({ err: err.message, chatId }, 'Kirim stiker bersuara gagal, ulangi sebagai stiker biasa');
         audioNote = 'suaranya gagal diproses';
-        sent = await notifyDm(plainPayload);
+        sent = !!(await notifyDm(plainPayload));
       }
     } else {
-      sent = await notifyDm(plainPayload);
+      sent = !!(await notifyDm(plainPayload));
     }
 
-    // Dua versi dikirim berurutan dan diberi label: asli dulu (contain), lalu
-    // smart crop. Hanya untuk sumber dekat persegi; sumber memanjang tidak
-    // mendapat versi kedua karena potongannya terlalu besar.
     if (!sent) {
       await react('❌');
       return true;
     }
 
-    // Versi asli dikirim lebih dulu, lalu versi smart crop dengan label teks.
-    // Label ini yang membedakan dua kiriman, bukan isi stikernya.
+    // Versi asli sudah terkirim. Versi smart crop menyusul hanya bila kanvasnya
+    // benar-benar memotong; bila rasio sumber sudah cocok, smartResult kosong.
     let smartSent = false;
     if (smartResult) {
-      await notifyDm({ text: 'Ini versi smart crop.' }, { quote: false });
-      smartSent = await notifyDm(stickerPayload(withPackMeta(smartResult)), { quote: false });
-      if (!smartSent) smartNote = 'versi smart crop gagal terkirim';
+      // Stiker crop dikirim dulu, lalu label dibalas ke stiker itu. Label yang
+      // menempel ke pesan asli membuat urutan terbaca kacau.
+      const smartMsg = await notifyDm(stickerPayload(withPackMeta(smartResult)), { quote: false });
+      smartSent = !!smartMsg;
+      if (smartSent) {
+        await notifyDm({ text: 'Ini versi smart crop.' }, { quotedTo: smartMsg });
+      } else {
+        smartNote = 'versi smart crop gagal terkirim';
+      }
     }
     await react('📩');
     logger.info(
