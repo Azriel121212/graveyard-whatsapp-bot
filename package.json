@@ -1,7 +1,7 @@
 {
-  "name": "whatsapp-bot",
-  "version": "1.2.0",
-  "description": "Bot WhatsApp pribadi: unduh media, stiker, potong video, dan jawaban AI lewat Hermes.",
+  "name": "graveyard-whatsapp-bot",
+  "version": "1.3.0",
+  "description": "Single-number WhatsApp bot: media downloads, stickers, video splitting, football answers, and AI replies through Hermes Agent.",
   "main": "index.js",
   "scripts": {
     "test": "node tests/run.js",
@@ -16,10 +16,20 @@
     "baileys",
     "bot",
     "sticker",
-    "downloader"
+    "downloader",
+    "hermes-agent",
+    "sqlite"
   ],
   "author": "Lukman Nurhakim",
   "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lukmannurh/graveyard-whatsapp-bot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lukmannurh/graveyard-whatsapp-bot/issues"
+  },
+  "homepage": "https://github.com/lukmannurh/graveyard-whatsapp-bot#readme",
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "better-sqlite3": "^13.0.3",
@@ -31,5 +41,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0"
   }
 }

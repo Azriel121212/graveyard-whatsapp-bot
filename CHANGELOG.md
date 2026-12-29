@@ -2,6 +2,35 @@
 
 Format follows Keep a Changelog. Versions follow Semantic Versioning.
 
+## [1.3.0] - 2026-12-29
+
+### Added
+- Silent stickers now carry pack metadata. Before this change only sound
+  stickers received EXIF, so WhatsApp showed no pack name for image stickers.
+- `README.md` rebuilt for a public repository: install paths, command table,
+  sticker rules, configuration, tests, security. `CONTRIBUTING.md` added.
+- Menu text now describes the sticker canvas and the two-version rule.
+
+### Changed
+- Sticker canvas follows the source shape instead of a fixed square:
+  1:1, 3:4, or 4:3. The long edge stays at 512 px, so a 3:4 source is no
+  longer padded into a square.
+- Smart crop runs only when the source ratio is more than 15 percent away
+  from 1:1, 4:3, or 3:4. Sources near those shapes produce one sticker.
+  Sources far from them produce two: the full-frame version, then the
+  cropped version, marked by a text reply attached to the cropped sticker.
+- Sticker pack publisher is empty. The pack shows one name: `Graveyard BOT`.
+
+### Removed
+- CI job `docker-arm64`. `npm ci` under qemu failed at random with
+  `Illegal instruction (core dumped)`, exit code 132, with no code change.
+  ARM64 images are built on a real ARM64 host.
+
+### Fixed
+- The cropped-sticker label replied to the original photo instead of the
+  cropped sticker. `notifyDm` ignored `quote: false` on the retry path.
+  It now returns the sent message and accepts `quotedTo`.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added
