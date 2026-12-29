@@ -3081,9 +3081,8 @@ async function sendSoundSticker({ sock, jid, sticker, isAnimated, audioBuffer, q
       {
         'sticker-pack-id': 'graveyard-whatsapp-bot',
         'sticker-pack-name': 'Graveyard BOT',
-        // Nama pribadi tidak dipakai sebagai penerbit stiker. Kosong = WhatsApp
-        // hanya menampilkan nama paket. Lihat docs privasi di README.
-        'sticker-pack-publisher': '',
+        // Nama pribadi tidak dipakai. Penerbit stiker memakai nama bot.
+        'sticker-pack-publisher': 'GYP Bot',
         emojis: ['🔊'],
         'sound-sha256': soundSha256,
       },
@@ -3456,11 +3455,14 @@ async function tryHandleStickerCommand({ sock, msg, text, chatId, groupChat, sen
       sent = await notifyDm(plainPayload);
     }
 
-    // Versi smart crop dikirim setelah versi wajib, berurutan, bukan bersamaan.
-    // Kalau gagal, versi wajib sudah aman dan pengguna diberi tahu alasannya.
+    // Satu permintaan = satu stiker. Versi smart crop dulu SELALU dikirim sebagai
+    // pesan kedua, jadi satu gambar menghasilkan dua stiker hampir sama dan
+    // dilaporkan pengguna sebagai duplikat. Sekarang versi smart hanya dipakai
+    // sebagai cadangan bila versi wajib gagal terkirim.
     let smartSent = false;
-    if (smartResult) {
+    if (!sent && smartResult) {
       smartSent = await notifyDm(stickerPayload(smartResult), { quote: false });
+      sent = smartSent;
       if (!smartSent) smartNote = 'versi smart crop gagal terkirim';
     }
 
