@@ -3370,17 +3370,20 @@ const notifyDm = async (payload, { quote = true, quotedTo = msg } = {}) => {
         const h = Number(meta.height || 0);
         const ratio = w && h ? w / h : 1;
         srcRatio = ratio;
-        // Kanvas smart crop mengikuti bentuk sumber: 1:1, 3:4, atau 4:3. Rasio
-        // sumber dijepit ke 0,75-1,33, jadi pemotongan maksimal 25% walau sumber
-        // 9:16. Bila rasio sumber sudah sama dengan kanvas, versi kedua identik
-        // dengan versi asli: jangan dikirim, itu duplikat.
-        const canvas = ratio < 0.97 ? { width: 384, height: 512 } : { width: 512, height: 384 };
-        const cRatio = canvas.width / canvas.height;
-        if (ratio >= 0.97 && ratio <= 1.03) {
-          smartNote = 'sumber sudah 1:1, smart crop identik';
-        } else if (Math.abs(ratio / cRatio - 1) < 0.05) {
-          smartNote = `rasio ${ratio.toFixed(2)} sudah cocok kanvas ${cRatio.toFixed(2)}, smart crop identik`;
+        // Rasio standar stiker: 1:1, 4:3, 3:4. Sumber yang rasionya dekat salah
+        // satu standar (selisih <= 15%) tidak dipotong: versi asli sudah cukup,
+        // dan versi crop-nya hampir identik. Smart crop hanya untuk sumber yang
+        // jauh dari ketiganya, misalnya 9:16 atau 21:9.
+        const STANDAR = [0.75, 1, 4 / 3];
+        const TOLERANSI = 0.15;
+        const selisih = (s) => Math.abs(ratio / s - 1);
+        if (STANDAR.some((s) => selisih(s) <= TOLERANSI)) {
+          smartNote = `rasio ${ratio.toFixed(2)} dekat rasio standar, satu versi saja`;
         } else {
+          const terdekat = STANDAR.reduce((a, b) => (selisih(b) < selisih(a) ? b : a));
+          const canvas = terdekat < 1
+            ? { width: 384, height: 512 }
+            : { width: 512, height: terdekat > 1 ? 384 : 512 };
           smartResult = await imageToStickerScaled(buffer, { scaleType: 'cover', focus: null, canvas });
         }
       } catch (err) {
