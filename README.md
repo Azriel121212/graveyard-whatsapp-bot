@@ -32,8 +32,39 @@ It is not a hosted service, not a multi-tenant bot, and not a library. One numbe
 
 The 2025 bot is kept as the tag `arsip-bot-2025`. It is not a branch, and it is not maintained.
 
+## Demo
+
+![Video sticker produced by the bot](docs/demo/sticker-demo.gif)
+
+The clip above is the sticker this repository produced, not a mock. Input: `docs/demo/sample-input.mp4`, an 8-second 1280x720 generated clip. Encoder: `src/sticker.js`, default settings. Output: 512x512 animated WebP, 321,650 bytes, 15 fps, quality 70, encoded in 4.2 seconds on 2 vCPU. The GIF is a reduced preview; WhatsApp receives the `.webp`.
+
+Reproduce it:
+
+```bash
+ffmpeg -f lavfi -i "gradients=s=1280x720:d=8:speed=0.05" -r 30 -pix_fmt yuv420p sample.mp4
+node -e "const{videoToSticker}=require('./src/sticker.js');const fs=require('fs');videoToSticker(fs.readFileSync('sample.mp4'),{fit:'crop'}).then(r=>fs.writeFileSync('out.webp',r.buffer))"
+```
+
+## Why this bot
+
+- **One process, one socket, one database.** No broker, no second writer, no Redis. Restart is one command.
+- **Measured, not claimed.** Sticker encoding, SQLite reads, and photo conversion have numbers in [Performance](#performance), produced on this machine.
+- **Local models are optional.** Answers can come from a local router or a remote provider that speaks the OpenAI protocol.
+- **Boring failure handling.** Unhandled rejections are logged and survive, the process is capped at 400 MB by `ecosystem.config.js`, and the media directory is re-created every hour.
+- **25 test files run in CI** on every push.
+
+## What it does not do
+
+- Multi-tenant hosting, account pools, or number rotation.
+- Automatic captcha solving.
+- Sending messages on your behalf outside the numbers it already serves.
+- Support for WhatsApp Web sessions other than the one it owns.
+
 ## Table of contents
 
+- [Demo](#demo)
+- [Why this bot](#why-this-bot)
+- [What it does not do](#what-it-does-not-do)
 - [Design constraints](#design-constraints)
 - [Features](#features)
 - [Commands](#commands)
